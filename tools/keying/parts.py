@@ -1,13 +1,12 @@
-"""Split her full-body cut-out into animatable parts and build the rig.
+"""Build her typing rig from two photos and split it into animatable parts.
 
     uv run parts.py            # writes public/dog/rig/ (parts + rig.json)
 
-Input is footage/parts/full_img03.png (BiRefNet cut-out of img03: sitting,
-facing the camera, ears to paws). Parts overlap a little so that moving one
-never opens a gap. Coordinates below are pixels in that cut-out.
-
-Also builds a parts library from the other photos (extra heads and paws) in
-footage/parts/library/, for future interactions.
+Torso and forelegs: footage/parts/full_img24.png (img24, sitting upright, whole
+torso visible). Head: footage/parts/full_img03.png (img03, facing the camera),
+scaled down, colour-matched to the sunlit torso and set on her neck. Both are
+BiRefNet cut-outs (scratch cut.py / key.py). Coordinates below are pixels in
+the img24 cut-out. Parts overlap a little so moving one never opens a gap.
 """
 
 from __future__ import annotations
@@ -20,95 +19,115 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-FULL = ROOT / "footage" / "parts" / "full_img03.png"
+TORSO = ROOT / "footage" / "parts" / "full_img24.png"
+HEADSRC = ROOT / "footage" / "parts" / "full_img03.png"
 OUT = ROOT / "public" / "dog" / "rig"
-SCALE = 0.5  # parts are stored at half the source resolution (still 2x what the strip shows)
+SCALE = 0.5            # stored size vs img24 pixels (still ~2x what the strip shows)
 
-# --- where things are in full_img03.png -----------------------------------
-NECK_Y = 1000          # head ends around her jaw; body starts above it (overlap)
-BODY_TOP = 900
-LEG_TOP = 1095         # forelegs start just above where they leave the chest
-BODY_BOTTOM = 1140     # chest ends just below where the forelegs start
-LEG_SPLIT_X = 322      # between her two forelegs
-# Elbow pivots (top centre of each foreleg) and paw centres, from the grid.
-PIVOT_L, PAW_L = (232, 1105), (215, 1290)   # her right leg, viewer's left
-PIVOT_R, PAW_R = (418, 1105), (425, 1290)   # her left leg, viewer's right
+# img03: head is everything above this jaw curve; chin centre for placement.
+JAW_Y, JAW_CX, JAW_HALF, JAW_DIP = 1000, 330, 210, 45
+CHIN_03 = (330, 1030)
+# img24: where her chin goes, how big the head is, and where the torso is cut.
+HEAD_SCALE = 0.58
+CHIN_24 = (318, 470)
+NECK_CUT_Y = 320       # torso above this (her own upturned head) is dropped
+# Forelegs: elbow pivot and paw centre (img24), and the columns each occupies.
+LEG_TOP = 760
+LEGS = {
+    "leg_l": {"cols": (230, 410), "pivot": (335, 775), "paw": (300, 1012)},
+    "leg_r": {"cols": (410, 548), "pivot": (468, 775), "paw": (468, 1062)},
+}
 
 
-def save(arr: np.ndarray, name: str, origin: tuple[int, int]) -> dict:
+def feather(alpha: np.ndarray, y: int, top: bool, width: int = 16) -> np.ndarray:
+    ramp = np.clip((np.arange(alpha.shape[0]) - y) / width, 0, 1)
+    ramp = ramp if top else 1 - ramp
+    return (alpha.astype(float) * ramp[:, None]).astype(np.uint8)
+
+
+def match_fur(src: np.ndarray, ref: np.ndarray, amount: float = 0.7) -> np.ndarray:
+    """Move src's tan fur toward ref's in Lab (mean and spread), keeping darks."""
+    def tan(a):
+        lab = cv2.cvtColor(np.ascontiguousarray(a[..., :3]), cv2.COLOR_RGB2LAB).astype(float)
+        m = (a[..., 3] > 200) & (lab[..., 0] > 90) & (lab[..., 2] > 140)
+        return lab, m
+    sl, sm = tan(src)
+    rl, rm = tan(ref)
+    out = sl.copy()
+    for c in range(3):
+        s_mu, s_sd = sl[..., c][sm].mean(), sl[..., c][sm].std() + 1e-6
+        r_mu, r_sd = rl[..., c][rm].mean(), rl[..., c][rm].std() + 1e-6
+        moved = (sl[..., c] - s_mu) * (r_sd / s_sd) + r_mu
+        out[..., c] = sl[..., c] * (1 - amount) + moved * amount
+    rgb = cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+    return np.dstack([rgb, src[..., 3]])
+
+
+def save(arr: np.ndarray, name: str, origin: tuple[float, float]) -> dict:
     """Crop to content, downscale, save; return the part's box in rig units."""
     ys, xs = np.nonzero(arr[..., 3] > 0)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     img = Image.fromarray(arr[y0:y1, x0:x1], "RGBA")
     w, h = round(img.width * SCALE), round(img.height * SCALE)
     img.resize((w, h), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
-    ox, oy = origin
-    return {"file": f"{name}.png", "x": (x0 + ox) * SCALE, "y": (y0 + oy) * SCALE, "w": w, "h": h}
-
-
-def feather_edge(alpha: np.ndarray, axis_cut: int, top: bool, width: int = 14) -> np.ndarray:
-    """Soften a straight cut so overlapping parts blend instead of showing a seam."""
-    a = alpha.astype(float)
-    ramp = np.clip((np.arange(a.shape[0]) - axis_cut) / width, 0, 1)
-    ramp = ramp if top else 1 - ramp
-    return (a * ramp[:, None]).astype(np.uint8)
+    return {"file": f"{name}.png", "x": (x0 + origin[0]) * SCALE, "y": (y0 + origin[1]) * SCALE, "w": w, "h": h}
 
 
 def build_rig() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    full = np.array(Image.open(FULL).convert("RGBA"))
-    H, W = full.shape[:2]
-    a = full[..., 3]
-    parts: dict[str, dict] = {}
-
-    # Head: everything above the jaw line. Curved so the chin stays with the head.
-    head = full.copy()
+    for old in OUT.glob("paw_*.png"):
+        old.unlink()
+    torso = np.array(Image.open(TORSO).convert("RGBA"))
+    H, W = torso.shape[:2]
     yy, xx = np.mgrid[0:H, 0:W]
-    jaw = NECK_Y + 45 * np.clip(1 - ((xx - 330) / 210.0) ** 2, 0, 1)
-    head[..., 3] = np.where(yy < jaw, a, 0)
-    head[..., 3] = np.where((xx > 560) & (yy > 640), 0, head[..., 3])   # tail belongs to the body
-    parts["head"] = save(head, "head", (0, 0))
+    a = torso[..., 3]
 
-    # Body: neck, chest and tail. The part hidden under her head is filled with
-    # surrounding fur (inpainted) so a moving head never shows a second muzzle.
-    body = full.copy()
-    tail = (xx > 560) & (yy > 640) & (yy < 820)
-    under_head = (yy < jaw - 25) & (a > 0) & ~tail
-    # Fill from fur only: the transparent background is masked too, so its
-    # (pavement-coloured) RGB is never used as a source.
-    fill = (under_head | (a < 128)).astype(np.uint8) * 255
-    inpainted = cv2.inpaint(np.ascontiguousarray(full[..., :3]), fill, 9, cv2.INPAINT_TELEA)
-    body[..., :3] = np.where(under_head[..., None], inpainted, full[..., :3])
-    body[..., 3] = np.where((yy >= BODY_TOP) & (yy < BODY_BOTTOM), a, 0)
-    body[..., 3] = np.where(tail, a, body[..., 3])
-    body[..., 3] = feather_edge(body[..., 3], BODY_BOTTOM - 14, top=False)
+    # Head from img03, cut at the jaw, colour-matched, scaled.
+    h03 = np.array(Image.open(HEADSRC).convert("RGBA"))
+    hy, hx = np.mgrid[0:h03.shape[0], 0:h03.shape[1]]
+    jaw = JAW_Y + JAW_DIP * np.clip(1 - ((hx - JAW_CX) / JAW_HALF) ** 2, 0, 1)
+    keep = ~((hx > 560) & (hy > 640))                        # drop her tail
+    fade = np.clip((jaw - hy) / 40.0, 0, 1)                   # soft jaw line over the neck
+    h03[..., 3] = (np.where(keep, h03[..., 3], 0) * fade).astype(np.uint8)
+    h03 = match_fur(h03, torso)
+    hw, hh = round(h03.shape[1] * HEAD_SCALE), round(h03.shape[0] * HEAD_SCALE)
+    head = np.array(Image.fromarray(h03, "RGBA").resize((hw, hh), Image.LANCZOS))
+    # Head origin in img24 coordinates (may be above the torso: negative y).
+    hox = CHIN_24[0] - CHIN_03[0] * HEAD_SCALE
+    hoy = CHIN_24[1] - CHIN_03[1] * HEAD_SCALE
+
+    parts: dict[str, dict] = {}
+    parts["head"] = save(head, "head", (hox, hoy))
+    parts["head"]["neck"] = [CHIN_24[0] * SCALE, (CHIN_24[1] - 40) * SCALE]
+
+    # Body: neck down to haunches, minus her own head, minus the lower forelegs
+    # (kept a little past LEG_TOP and faded, so legs blend in on top).
+    body = torso.copy()
+    alpha = feather(np.where(yy >= NECK_CUT_Y, a, 0), NECK_CUT_Y, top=True, width=70)
+    alpha = np.where((yy < NECK_CUT_Y + 60) & (xx > 470), 0, alpha)   # her upturned ear
+    in_legs = np.zeros_like(alpha, bool)
+    for leg in LEGS.values():
+        c0, c1 = leg["cols"]
+        in_legs |= (xx >= c0) & (xx < c1)
+    faded = feather(alpha, LEG_TOP + 25, top=False, width=30)
+    alpha = np.where(in_legs, faded, alpha)
+    body[..., 3] = alpha
     parts["body"] = save(body, "body", (0, 0))
 
-    # Forelegs, elbow down, one per side, with a soft top so stretching blends.
-    for side, (x0, x1), pivot, paw in (
-        ("leg_l", (0, LEG_SPLIT_X), PIVOT_L, PAW_L),
-        ("leg_r", (LEG_SPLIT_X, W), PIVOT_R, PAW_R),
-    ):
-        leg = full.copy()
-        m = (yy >= LEG_TOP) & (xx >= x0) & (xx < x1)
-        leg[..., 3] = np.where(m, a, 0)
-        leg[..., 3] = feather_edge(leg[..., 3], LEG_TOP, top=True, width=18)
-        info = save(leg, side, (0, 0))
-        info["pivot"] = [pivot[0] * SCALE, pivot[1] * SCALE]
-        info["paw"] = [paw[0] * SCALE, paw[1] * SCALE]
-        parts[side] = info
+    for name, leg in LEGS.items():
+        c0, c1 = leg["cols"]
+        part = torso.copy()
+        m = (yy >= LEG_TOP - 10) & (xx >= c0) & (xx < c1)
+        part[..., 3] = feather(np.where(m, a, 0), LEG_TOP - 10, top=True, width=24)
+        info = save(part, name, (0, 0))
+        info["pivot"] = [leg["pivot"][0] * SCALE, leg["pivot"][1] * SCALE]
+        info["paw"] = [leg["paw"][0] * SCALE, leg["paw"][1] * SCALE]
+        parts[name] = info
 
-    # Paws alone (bottom of each foreleg), for press/squash animation.
-    for side, (x0, x1), paw in (("paw_l", (0, LEG_SPLIT_X), PAW_L), ("paw_r", (LEG_SPLIT_X, W), PAW_R)):
-        p = full.copy()
-        p[..., 3] = np.where((yy >= paw[1] - 75) & (xx >= x0) & (xx < x1), a, 0)
-        p[..., 3] = feather_edge(p[..., 3], paw[1] - 75, top=True, width=12)
-        info = save(p, side, (0, 0))
-        info["center"] = [paw[0] * SCALE, paw[1] * SCALE]
-        parts[side] = info
-
+    top = min(p["y"] for p in parts.values())
     rig = {
-        "source": "footage/src/img03.jpg",
+        "sources": {"torso": "footage/src/img24.jpg", "head": "footage/src/img03.jpg"},
+        "top": top,
         "width": W * SCALE,
         "height": H * SCALE,
         "drawOrder": ["body", "head", "leg_l", "leg_r"],

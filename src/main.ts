@@ -137,74 +137,150 @@ function render(now: number) {
 }
 
 // --- Rig scene: her full-body photo split into parts, keyboard at her feet ---
-const KB_W = 300, KB_H = 66, KB_PAD = 6;     // keyboard size at 1x (strip 280 px)
-const PAW_HOLD_MS = 450;                       // paw stays on a key this long, then returns
+const PAW_HOLD_MS = 450;          // paw stays on a key this long, then returns
+let lean = 0;                     // px her whole body slides toward the busy paw
 
-function drawKeyboard(x: number, y: number, w: number, h: number, s: number, now: number) {
-  ctx.fillStyle = "#1f1f26";
-  roundRect(x, y, w, h, 9 * s);
-  const pad = KB_PAD * s, uw = (w - 2 * pad) / 15, rh = (h - 2 * pad) / 5;
-  const lit = litKey && now < litKey.until ? litKey : null;
-  for (let r = 0; r < 5; r++) {
-    for (let c = 0; c < 15; c++) {
-      let kw = 1;
-      if (r === 4 && c >= 4 && c <= 10) { if (c > 4) continue; kw = 7; }   // space bar
-      const kx = x + pad + c * uw, ky = y + pad + r * rh;
-      const hit = lit && lit.x * 15 >= c && lit.x * 15 < c + kw && Math.min(4, Math.round(lit.y * 4)) === r;
-      ctx.fillStyle = hit ? "#9a9ab0" : "#383843";
-      roundRect(kx + 1 * s, ky + 1 * s, uw * kw - 2 * s, rh - 2 * s, 2 * s);
-    }
+// ANSI rows in key units (15 per row), matching key_position() in input/mod.rs.
+const KB_ROWS: number[][] = [
+  [...Array(13).fill(1), 2],
+  [1.5, ...Array(12).fill(1), 1.5],
+  [1.75, ...Array(11).fill(1), 2.25],
+  [2.25, ...Array(10).fill(1), 2.75],
+  [1.25, 1.25, 1.25, 6.25, 1.25, 1.25, 1.25, 1.25],
+];
+
+/** A keyboard seen from slightly above: the far edge is narrower than the near
+ *  one, keys have a lit top and a darker front face, and a pressed key sinks. */
+class Keyboard {
+  constructor(public cx: number, public y: number, public w: number, public depth: number,
+              public lip: number, public s: number) {}
+  get back() { return this.w * 0.84; }
+  /** Screen point for (u, v) on the key plate, u across, v back (0) to front (1). */
+  at(u: number, v: number) {
+    const w = this.back + (this.w - this.back) * v;
+    return { x: this.cx + (u - 0.5) * w, y: this.y + v * this.depth };
+  }
+  static readonly PAD_U = 0.025;
+  static readonly PAD_V = 0.07;
+  /** Centre of the key at key_position() coordinates. */
+  key(kx: number, ky: number) {
+    const P = Keyboard;
+    return this.at(P.PAD_U + kx * (1 - 2 * P.PAD_U), P.PAD_V + (ky * 4 + 0.5) / 5 * (1 - 2 * P.PAD_V));
+  }
+  draw(c: CanvasRenderingContext2D, lit: { x: number; y: number } | null) {
+    const s = this.s, P = Keyboard;
+    const quad = (pts: { x: number; y: number }[]) => {
+      c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.closePath(); c.fill();
+    };
+    const bl = this.at(0, 0), br = this.at(1, 0), fl = this.at(0, 1), fr = this.at(1, 1);
+    // Shadow on the desk.
+    c.fillStyle = "rgba(0,0,0,0.28)";
+    c.beginPath(); c.ellipse(this.cx, fl.y + this.lip + 2 * s, this.w * 0.53, 6 * s, 0, 0, Math.PI * 2); c.fill();
+    // Case: front face, then top plate.
+    c.fillStyle = "#121217";
+    quad([fl, fr, { x: fr.x - 2 * s, y: fr.y + this.lip }, { x: fl.x + 2 * s, y: fl.y + this.lip }]);
+    const g = c.createLinearGradient(0, bl.y, 0, fl.y);
+    g.addColorStop(0, "#1c1c22"); g.addColorStop(1, "#131318");
+    c.fillStyle = g;
+    quad([bl, br, fr, fl]);
+    c.strokeStyle = "rgba(255,255,255,0.08)"; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(bl.x, bl.y + 0.5); c.lineTo(br.x, br.y + 0.5); c.stroke();
+    // Keycaps, back row first so nearer caps overlap farther ones.
+    const litRow = lit ? Math.min(4, Math.round(lit.y * 4)) : -1;
+    KB_ROWS.forEach((row, r) => {
+      let x = 0;
+      const v0 = P.PAD_V + (r / 5) * (1 - 2 * P.PAD_V), v1 = P.PAD_V + ((r + 1) / 5) * (1 - 2 * P.PAD_V);
+      for (const kw of row) {
+        const u0 = P.PAD_U + (x / 15) * (1 - 2 * P.PAD_U), u1 = P.PAD_U + ((x + kw) / 15) * (1 - 2 * P.PAD_U);
+        const hit = r === litRow && lit!.x * 15 >= x && lit!.x * 15 < x + kw;
+        x += kw;
+        const gu = 0.006, gv = 0.085;
+        const h = (hit ? 1.5 : 4) * s * (0.8 + 0.3 * v1);        // cap height; pressed caps sink
+        const sink = hit ? 2 * s : 0;
+        const tl = this.at(u0 + gu, v0 + gv), tr = this.at(u1 - gu, v0 + gv);
+        const ftl = this.at(u0 + gu, v1 - gv * 1.6), ftr = this.at(u1 - gu, v1 - gv * 1.6);
+        const lift = (p: { x: number; y: number }, dy: number) => ({ x: p.x, y: p.y - dy });
+        // Front face of the cap.
+        c.fillStyle = hit ? "#6a6a7c" : "#2b2b34";
+        quad([lift(ftl, h - sink), lift(ftr, h - sink), this.at(u1 - gu * 2, v1 - gv * 0.6), this.at(u0 + gu * 2, v1 - gv * 0.6)]);
+        // Top face.
+        const tg = c.createLinearGradient(0, tl.y - h, 0, ftl.y - h);
+        tg.addColorStop(0, hit ? "#d8d8ea" : "#666673"); tg.addColorStop(1, hit ? "#b0b0c6" : "#50505c");
+        c.fillStyle = tg;
+        quad([lift(tl, h - sink), lift(tr, h - sink), lift(ftr, h - sink), lift(ftl, h - sink)]);
+      }
+    });
   }
 }
 
+function drawMouse3d(x: number, y: number, w: number, h: number, s: number, clicked: boolean) {
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h * 0.95, w * 0.62, 5 * s, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#121217";
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h * 0.58, w / 2, h * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createRadialGradient(x + w * 0.4, y + h * 0.3, 1, x + w / 2, y + h / 2, w * 0.8);
+  g.addColorStop(0, "#55555f"); g.addColorStop(1, "#24242b");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h * 0.48, w / 2, h * 0.44, 0, 0, Math.PI * 2); ctx.fill();
+  if (clicked) {
+    ctx.fillStyle = "rgba(200,200,220,0.35)";
+    ctx.beginPath(); ctx.ellipse(x + w * 0.32, y + h * 0.26, w * 0.15, h * 0.16, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x + w / 2, y + h * 0.07); ctx.lineTo(x + w / 2, y + h * 0.38); ctx.stroke();
+}
+
 function drawRigTyping(r: Rig, now: number, H: number, s: number) {
-  const kbW = KB_W * s, kbH = KB_H * s;
-  const kbX = innerWidth - kbW - 110 * s, kbY = H - kbH - 4 * s;
-  const pad = KB_PAD * s;
-  const keyPt = (k: { x: number; y: number }) => ({
-    x: kbX + pad + k.x * (kbW - 2 * pad),
-    y: kbY + pad + (k.y * 4 + 0.5) * ((kbH - 2 * pad) / 5),
-  });
-
-  // Scale her so her paws rest on the top row and her ears clear the top.
-  const pawY = r.parts.leg_l.paw![1];
+  const L = r.parts.leg_l, R = r.parts.leg_r;
   const sc: Scene = { rig: r, scale: 1, ox: 0, oy: 0, headTilt, headBob };
-  sc.scale = (kbY + pad - 4 * s) / pawY;
-  const midX = (r.parts.leg_l.pivot![0] + r.parts.leg_r.pivot![0]) / 2;
-  sc.ox = kbX + kbW / 2 - midX * sc.scale;
-  sc.oy = 4 * s;
 
-  drawKeyboard(kbX, kbY, kbW, kbH, s, now);
+  // Keyboard: near edge at the bottom of the strip; her paws rest on the back rows.
+  const depth = 52 * s, lip = 10 * s;
+  const kbY = H - depth - lip - 8 * s;
+  const restY = kbY + depth * 0.2;
+  const pawY = (L.paw![1] + R.paw![1]) / 2;
+  sc.scale = (restY - 6 * s) / (pawY - r.top);
+  sc.oy = 6 * s - r.top * sc.scale;
+  const bodyW = r.width * sc.scale;
+  const kb = new Keyboard(innerWidth - 120 * s - bodyW * 0.6, kbY, bodyW * 1.15, depth, lip, s);
+  const midX = (L.paw![0] + R.paw![0]) / 2;
+  sc.ox = kb.cx - midX * sc.scale + lean;
 
-  // Mouse to the right of the keyboard.
+  // Mouse just right of the keyboard's near corner.
   const mouseActive = now - lastMouse < 700;
-  const mw = 34 * s, mh = 48 * s;
-  const mx = kbX + kbW + 26 * s + mouseX * 12 * s, my = H - mh - 6 * s + mouseY * 5 * s;
-  ctx.fillStyle = "#1f1f26";
-  roundRect(mx, my, mw, mh, 15 * s);
-  ctx.fillStyle = "#383843";
-  ctx.fillRect(mx + mw / 2 - 0.75 * s, my + 4 * s, 1.5 * s, 15 * s);
+  const mw = 24 * s, mh = 34 * s;
+  const mx = kb.at(1, 1).x + 10 * s + mouseX * 8 * s, my = H - mh - 10 * s + mouseY * 4 * s;
 
   // Targets: the key each paw went for, the mouse, or rest.
   const aim = (p: typeof pawL, side: "leg_l" | "leg_r") => {
-    if (side === "leg_r" && mouseActive && now - p.lastActive > 120) return { x: mx + mw / 2, y: my + mh * 0.45 };
-    if (p.target && now - p.lastActive < PAW_HOLD_MS) return keyPt(p.target);
+    if (side === "leg_r" && mouseActive && now - p.lastActive > 120) return { x: mx + mw * 0.45, y: my + mh * 0.3 };
+    if (p.target && now - p.lastActive < PAW_HOLD_MS) return kb.key(p.target.x, p.target.y);
     return restPaw(sc, side);
   };
-  for (const [p, side] of [[pawL, "leg_l"], [pawR, "leg_r"]] as const) {
-    const t = aim(p, side);
+  const tl = aim(pawL, "leg_l"), tr = aim(pawR, "leg_r");
+  // She slides toward where her paws are going, so the legs only do part of the reach.
+  const reach = ((tl.x - restPaw(sc, "leg_l").x) + (tr.x - restPaw(sc, "leg_r").x)) / 2;
+  const maxLean = bodyW * 0.3;
+  lean += (Math.max(-maxLean, Math.min(maxLean, lean + reach * 0.55)) - lean) * 0.18;
+  sc.ox = kb.cx - midX * sc.scale + lean;
+  for (const [p, t] of [[pawL, tl], [pawR, tr]] as const) {
     if (!p.pos) p.pos = { ...t };
-    const k = now < p.pressUntil ? 0.55 : 0.25;          // snap out fast, drift back slower
+    const k = now < p.pressUntil ? 0.5 : 0.22;
     p.pos.x += (t.x - p.pos.x) * k;
     p.pos.y += (t.y - p.pos.y) * k;
   }
   // Head leans toward whichever paw moved last, and recovers from the bob.
   const want = now - Math.max(pawL.lastActive, pawR.lastActive) < 600
-    ? (pawL.lastActive > pawR.lastActive ? -0.05 : 0.05) : 0;
+    ? (pawL.lastActive > pawR.lastActive ? -0.06 : 0.06) : 0;
   headTilt += (want - headTilt) * 0.12;
   headBob *= 0.85;
+  sc.headTilt = headTilt; sc.headBob = headBob;
 
-  drawRig(ctx, sc, pawL.pos!, pawR.pos!, now < pawL.pressUntil ? 2.5 * s : 0, now < pawR.pressUntil ? 2.5 * s : 0);
+  const lit = litKey && now < litKey.until ? litKey : null;
+  drawRig(ctx, sc, pawL.pos!, pawR.pos!, now < pawL.pressUntil ? 2 * s : 0, now < pawR.pressUntil ? 2 * s : 0, () => {
+    kb.draw(ctx, lit);
+    drawMouse3d(mx, my, mw, mh, s, now < pawR.pressUntil && mouseActive);
+  });
 }
 
 // Her real photo sitting behind the keyboard, with her real paw (one foreleg

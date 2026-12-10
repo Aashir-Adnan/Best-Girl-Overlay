@@ -8,10 +8,12 @@ interface Part {
   x: number; y: number; w: number; h: number;   // box in rig units
   pivot?: [number, number];                      // legs: elbow
   paw?: [number, number];                        // legs: paw centre at rest
+  neck?: [number, number];                       // head: pivot
   img: HTMLImageElement;
 }
 
 export interface Rig {
+  top: number;      // highest point of any part (head ears; may be negative)
   width: number;
   height: number;
   drawOrder: string[];
@@ -75,9 +77,10 @@ function drawLeg(ctx: CanvasRenderingContext2D, sc: Scene, leg: Part, paw: Pt, p
   const elbow = toScreen(sc, leg.pivot!);
   const v0x = (qx - px) * sc.scale, v0y = (qy - py) * sc.scale;     // rest vector, screen px
   const vx = paw.x - elbow.x, vy = paw.y - elbow.y + press;
-  const len0 = Math.hypot(v0x, v0y), len = Math.max(len0 * 0.6, Math.hypot(vx, vy));
+  const len0 = Math.hypot(v0x, v0y), len = Math.max(len0 * 0.75, Math.hypot(vx, vy));
   const stretch = len / len0;
-  const thin = Math.min(1.05, Math.max(0.9, 1 / Math.sqrt(stretch)));    // keep fur width when stretched
+  // A longer leg also gets a bit wider, so a reach reads as a stretch, not a stick.
+  const thin = stretch > 1 ? Math.min(1.45, 1 + 0.5 * (stretch - 1)) : 1;
   ctx.save();
   ctx.translate(elbow.x, elbow.y);
   ctx.rotate(Math.atan2(vy, vx) - Math.PI / 2);           // leg axis -> target
@@ -89,7 +92,10 @@ function drawLeg(ctx: CanvasRenderingContext2D, sc: Scene, leg: Part, paw: Pt, p
   ctx.restore();
 }
 
-export function drawRig(ctx: CanvasRenderingContext2D, sc: Scene, left: Pt, right: Pt, pressL: number, pressR: number) {
+/** Draw her: body and head, then `between` (the keyboard, so it hides her
+ *  haunches), then the forelegs on top reaching to `left` / `right`. */
+export function drawRig(ctx: CanvasRenderingContext2D, sc: Scene, left: Pt, right: Pt, pressL: number, pressR: number,
+                        between?: () => void) {
   const { rig } = sc;
   const P = rig.parts;
   ctx.save();
@@ -97,7 +103,7 @@ export function drawRig(ctx: CanvasRenderingContext2D, sc: Scene, left: Pt, righ
   ctx.scale(sc.scale, sc.scale);
   drawPart(ctx, P.body);
   // Head turns a little toward the busy paw and dips on key presses, pivoting at the neck.
-  const neckX = P.head.x + P.head.w / 2, neckY = P.head.y + P.head.h * 0.92;
+  const [neckX, neckY] = P.head.neck ?? [P.head.x + P.head.w / 2, P.head.y + P.head.h * 0.92];
   ctx.save();
   ctx.translate(neckX, neckY + sc.headBob / sc.scale);
   ctx.rotate(sc.headTilt);
@@ -105,6 +111,7 @@ export function drawRig(ctx: CanvasRenderingContext2D, sc: Scene, left: Pt, righ
   drawPart(ctx, P.head);
   ctx.restore();
   ctx.restore();
+  between?.();
   drawLeg(ctx, sc, P.leg_l, left, pressL);
   drawLeg(ctx, sc, P.leg_r, right, pressR);
 }
