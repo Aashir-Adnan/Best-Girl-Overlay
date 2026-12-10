@@ -5,7 +5,7 @@
 Torso: img10 (sitting in the alley, whole body), colour-corrected toward
 img24's sunlit fur. Head: img03 (facing the camera). Forelegs: img24's right
 foreleg, complete to the nails, mirrored for the other side so both paws face
-the same way. All are BiRefNet cut-outs in footage/parts/ (scratch cut.py).
+the same way. All are soft-edged cut-outs in footage/parts/ (softcut.py).
 """
 
 from __future__ import annotations
@@ -23,25 +23,28 @@ OUT = ROOT / "public" / "dog" / "rig"
 SCALE = 1.0            # stored size vs img10 cut-out pixels (~1.8x what the strip shows)
 
 # Torso: img10 (sitting in the alley, whole body, facing the camera).
-TORSO = PARTS / "full_img10.png"
+TORSO = PARTS / "soft_img10.png"
 NECK_CUT_Y = 128       # her own (upturned) head is above this
 NECK_FADE = 40
 CHIN = (186, 168)      # where the new head's chin goes
 OLD_LEGS = (118, 245, 318)   # x0, x1, y0 of her own forelegs (cut off by the photo)
 # Head: img03 (facing the camera), cut at the jaw.
-HEADSRC = PARTS / "full_img03.png"
+HEADSRC = PARTS / "soft_img03.png"
 JAW_Y, JAW_CX, JAW_HALF, JAW_DIP = 1000, 330, 210, 45
 CHIN_03 = (330, 1030)
 HEAD_SCALE = 0.215
 # Forelegs: img24's right foreleg (complete paw, nails and all), used for both
 # sides (mirrored for the other one) so both paws face the same way.
-LEGSRC = PARTS / "full_img24.png"
+LEGSRC = PARTS / "soft_img24.png"
 LEG_BOX = (410, 742, 548, 1098)          # x0, y0, x1, y1 in img24
 LEG_PIVOT, LEG_PAW = (468, 775), (468, 1062)
 LEG_SCALE = 0.5
-ELBOWS = {"leg_l": (156, 330), "leg_r": (214, 330)}   # in img10 cut, viewer's left/right
+# Legs hinge at the shoulder, under the chest layer, so their cut tops never
+# show and spreading the paws doesn't fan fur out. img10 cut, viewer's left/right.
+SHOULDERS = {"leg_l": (157, 267), "leg_r": (213, 267)}
+CHEST_TOP, CHEST_BOTTOM = 215, 350   # chest layer, drawn over the leg tops
 # Colour target: img24's sunlit fur.
-GRADE_REF = PARTS / "full_img24.png"
+GRADE_REF = PARTS / "soft_img24.png"
 
 
 def feather(alpha: np.ndarray, y: int, top: bool, width: int = 16) -> np.ndarray:
@@ -70,6 +73,29 @@ def grade(src: np.ndarray, ref: np.ndarray, amount: float = 0.85, tan_only: bool
     return np.dstack([rgb, src[..., 3]])
 
 
+def clean_edges(src: np.ndarray, band: int = 9) -> np.ndarray:
+    """For the small, heavily compressed alley photo: smooth its blocky colour
+    (not its detail), replace light that spilled onto her outline with nearby
+    fur colour, and round off the stair-stepped alpha."""
+    lab = cv2.cvtColor(np.ascontiguousarray(src[..., :3]), cv2.COLOR_RGB2LAB).astype(np.float32)
+    a = src[..., 3].astype(np.float32) / 255
+    def spread(w, sigma):                       # weighted blur that ignores the background
+        den = cv2.GaussianBlur(w, (0, 0), sigma)[..., None] + 1e-4
+        return cv2.GaussianBlur(lab * w[..., None], (0, 0), sigma) / den
+    lab[..., 1:] = np.where(a[..., None] > 0.05, spread(a, 2.5)[..., 1:], lab[..., 1:])
+    solid = np.pad((a > 0.6).astype(np.uint8), 1)
+    solid[-1] = solid[-2]                       # the photo's bottom edge isn't an outline
+    dist = cv2.distanceTransform(solid, cv2.DIST_L2, 5)[1:-1, 1:-1]
+    deep = spread((dist > band * 0.7).astype(np.float32) + 1e-3 * a, 7)
+    near = np.clip(1 - dist / band, 0, 1)[..., None]
+    spill = np.clip((lab[..., :1] - deep[..., :1]) / 25, 0, 1)      # only where too bright
+    lab = lab * (1 - near * spill) + deep * near * spill
+    rgb = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+    soft = cv2.GaussianBlur(a, (0, 0), 1.5, borderType=cv2.BORDER_REPLICATE)
+    soft = np.clip((soft - 0.2) / 0.8, 0, 1)
+    return np.dstack([rgb, (soft * 255).astype(np.uint8)])
+
+
 def save(arr: np.ndarray, name: str, origin: tuple[float, float]) -> dict:
     """Crop to content, scale, save; return the part's box in rig units."""
     ys, xs = np.nonzero(arr[..., 3] > 0)
@@ -83,7 +109,7 @@ def save(arr: np.ndarray, name: str, origin: tuple[float, float]) -> dict:
 def build_rig() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     ref = np.array(Image.open(GRADE_REF).convert("RGBA"))
-    torso = grade(np.array(Image.open(TORSO).convert("RGBA")), ref, 0.9)
+    torso = clean_edges(grade(np.array(Image.open(TORSO).convert("RGBA")), ref, 0.9))
     Image.fromarray(torso, "RGBA").save(PARTS / "img10_graded.png")
     H, W = torso.shape[:2]
     yy, xx = np.mgrid[0:H, 0:W]
@@ -105,30 +131,45 @@ def build_rig() -> None:
     parts["head"]["neck"] = [CHIN[0] * SCALE, (CHIN[1] - 10) * SCALE]
 
     # Body: neck to haunches and tail. Her own forelegs (cut off by the photo)
-    # are removed: the chest fades out where they were, so between the new
-    # legs you see through, as you would between a sitting dog's forelegs.
+    # stay as dim, soft shapes in her shadow, so there is always fur, never a
+    # hole, behind the moving legs.
     body = torso.copy()
     x0, x1, y0 = OLD_LEGS
-    cx, half = (x0 + x1) / 2, (x1 - x0) / 2
-    across = np.clip((half - np.abs(xx - cx)) / 22.0, 0, 1)          # soft sides
-    down = np.clip((yy - y0) / 38.0, 0, 1)                            # soft top
-    gone = across * down
+    soft = cv2.GaussianBlur(np.ascontiguousarray(torso[..., :3]), (0, 0), 2.5).astype(float)
+    inside = np.clip((np.minimum(xx - x0, x1 - xx) + 6) / 20.0, 0, 1) * np.clip((yy - y0) / 30.0, 0, 1)
+    body[..., :3] = (torso[..., :3] * (1 - inside[..., None]) + soft * 0.42 * inside[..., None]).astype(np.uint8)
     alpha = feather(np.where(yy >= NECK_CUT_Y, a, 0), NECK_CUT_Y, top=True, width=NECK_FADE)
-    alpha = np.where((xx < 132) & (yy < 166), 0, alpha)       # her own muzzle, turned away
-    body[..., 3] = (alpha * (1 - gone)).astype(np.uint8)
+    muzzle = np.clip((132 - xx) / 8.0, 0, 1) * np.clip((172 - yy) / 12.0, 0, 1)   # her own, turned away
+    alpha = (alpha * (1 - muzzle)).astype(np.uint8)
+    alpha = feather(alpha, H - 26, top=False, width=26)       # the photo's edge, normally behind the keyboard
+    body[..., 3] = alpha
     parts["body"] = save(body, "body", (0, 0))
+
+    # Chest: the same fur again, drawn over the tops of the legs. Its lower
+    # edge is ragged and soft, like the fringe of a chest, not a straight cut.
+    chest = torso.copy()
+    rng = np.random.default_rng(3)
+    strands = cv2.GaussianBlur(rng.normal(size=(1, W)).astype(np.float32), (0, 0), 1.6)[0]
+    clumps = cv2.GaussianBlur(rng.normal(size=(1, W)).astype(np.float32), (0, 0), 7)[0]
+    cx, half = (x0 + x1) / 2, (x1 - x0) / 2
+    round_ = 1 - np.clip(np.abs(np.arange(W) - cx) / half, 0, 1) ** 2.2
+    edge = CHEST_BOTTOM - 46 + 46 * round_ + 7 * strands / strands.std() * 0.5 + 6 * clumps / clumps.std() * 0.6
+    low = np.clip((edge[None, :] - yy) / 16.0, 0, 1)
+    high = np.clip((yy - CHEST_TOP) / 20.0, 0, 1)
+    chest[..., 3] = (a * low * high).astype(np.uint8)
+    parts["chest"] = save(chest, "chest", (0, 0))
 
     # Forelegs from img24, graded, scaled, one mirrored.
     src = np.array(Image.open(LEGSRC).convert("RGBA"))
     lx0, ly0, lx1, ly1 = LEG_BOX
     leg = src[ly0:ly1, lx0:lx1].copy()
-    leg[..., 3] = feather(leg[..., 3], 0, top=True, width=26)
+    leg[..., 3] = feather(leg[..., 3], 0, top=True, width=60)
     leg = grade(leg, ref, 0.3)
     lw, lh = round(leg.shape[1] * LEG_SCALE), round(leg.shape[0] * LEG_SCALE)
     leg = np.array(Image.fromarray(leg, "RGBA").resize((lw, lh), Image.LANCZOS))
     piv = ((LEG_PIVOT[0] - lx0) * LEG_SCALE, (LEG_PIVOT[1] - ly0) * LEG_SCALE)
     paw = ((LEG_PAW[0] - lx0) * LEG_SCALE, (LEG_PAW[1] - ly0) * LEG_SCALE)
-    for name, (ex, ey) in ELBOWS.items():
+    for name, (ex, ey) in SHOULDERS.items():
         img, px, qx = leg, piv[0], paw[0]
         if name == "leg_l":                                  # mirror for her other leg
             img, px, qx = leg[:, ::-1].copy(), lw - piv[0], lw - paw[0]
@@ -146,7 +187,8 @@ def build_rig() -> None:
         "bodyBottom": H * SCALE,
         "width": W * SCALE,
         "height": H * SCALE,
-        "drawOrder": ["body", "head", "leg_l", "leg_r"],
+        "deskY": 375 * SCALE,          # the keyboard's far edge sits here
+        "drawOrder": ["body", "leg_l", "leg_r", "chest", "head"],
         "parts": parts,
     }
     (OUT / "rig.json").write_text(json.dumps(rig, indent=2) + "\n")

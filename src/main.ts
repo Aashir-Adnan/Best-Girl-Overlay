@@ -7,7 +7,7 @@ const IDLE_AFTER_MS = 8_000;   // no input for this long -> an idle scene
 const PAW_DOWN_MS = 110;       // how long a paw presses per key
 const PAW_HOLD_MS = 450;       // paw stays on its key this long, then goes home
 const FADE_MS = 350;           // cross-fade between typing and scenes
-const KB_W = 250;              // keyboard width at a 280 px strip
+const KB_W = 190;              // keyboard width at a 280 px strip
 // Pixels per metre in the mouse render vs the keyboard render (both cameras
 // frame their prop with the same margin; see tools/props/build_props.py).
 const MOUSE_VS_KB = (260 / (0.085 * 1.12)) / (1100 / ((15 * 0.01905 + 0.022) * 1.12));
@@ -117,13 +117,13 @@ function drawTyping(now: number, H: number, s: number) {
   pendingKeys = [];
   for (const [k, until] of down) if (now > until) down.delete(k);
 
-  // Her scale: paws on the home row, ears just inside the top of the strip.
+  // Her scale: ears just inside the top of the strip, and the keyboard's far
+  // edge right below her chest, so only a little foreleg shows above it.
   const L = r.parts.leg_l, R = r.parts.leg_r;
-  const pawY = (L.paw![1] + R.paw![1]) / 2;
   const sc: RigScene = { rig: r, scale: 1, ox: 0, oy: 0, headTilt, headBob };
-  sc.scale = (homeL.y - 4 * s) / (pawY - r.top);
+  sc.scale = kbv.y / (r.deskY - r.top);
   sc.oy = 4 * s - r.top * sc.scale;
-  const elbowMid = (L.pivot![0] + R.pivot![0]) / 2;
+  const hingeMid = (L.pivot![0] + R.pivot![0]) / 2;
 
   // Mouse: on her right, which is our left, buttons toward her.
   const mouseActive = now - lastMouse < 700;
@@ -140,9 +140,9 @@ function drawTyping(now: number, H: number, s: number) {
   const tl = aim(pawL, homeL, true), tr = aim(pawR, homeR, false);
   // She slides toward where her paws are going; the legs stretch the rest.
   const reach = ((tl.x - homeL.x) + (tr.x - homeR.x)) / 2;
-  const maxLean = 80 * s;
+  const maxLean = 42 * s;
   lean += (clamp(reach * 0.65, -maxLean, maxLean) - lean) * 0.18;
-  sc.ox = midX - elbowMid * sc.scale + lean;
+  sc.ox = midX - hingeMid * sc.scale + lean;
   for (const [p, t] of [[pawL, tl], [pawR, tr]] as const) {
     if (!p.pos) p.pos = { ...t };
     const k = now < p.pressUntil ? 0.5 : 0.22;

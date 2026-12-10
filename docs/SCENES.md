@@ -51,6 +51,7 @@ Layers draw in order, back to front. Sizes and offsets are in pixels for a
 | `flip` | mirror horizontally |
 | `opacity` | 0 to 1 |
 | `fadeEdge` | sprites the camera cut off on one side (see `dock` below): fade that side out over this fraction of the width |
+| `cropBottom` | hide this fraction of the layer's bottom, e.g. a leg hanging out below the bed |
 
 `weight` (default 1) is the relative chance among scenes with the same trigger.
 

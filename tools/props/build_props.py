@@ -285,7 +285,8 @@ def mouse():
         v.co.x *= 1.0 + 0.12 * (-v.co.y / 0.058)
     body.data.materials.append(shell)
     bpy.ops.object.shade_smooth()
-    groove = box("groove", (0.0006, 0.022, 0.003), (0, 0.03, 0.021), dark)
+    groove = box("groove", (0.0006, 0.014, 0.0008), (0, 0.022, 0.0227), dark)
+    groove.rotation_euler.x = -0.15         # follows the slope of the shell
     wheel = None
     bpy.ops.mesh.primitive_cylinder_add(radius=0.0045, depth=0.0035, location=(0, 0.03, 0.0205), rotation=(0, math.pi / 2, 0))
     wheel = bpy.context.active_object

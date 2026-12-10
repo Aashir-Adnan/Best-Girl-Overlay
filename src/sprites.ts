@@ -101,6 +101,7 @@ export function drawFrame(
   ctx.save();
   ctx.translate(x, bottom - height);
   if (flip !== Boolean(m.mirror)) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(anim.image, sx, sy, m.frameWidth, m.frameHeight, 0, 0, w, height);
+  // Inset a pixel: smoothing would otherwise pull in the neighbouring frame's edge.
+  ctx.drawImage(anim.image, sx + 1, sy + 1, m.frameWidth - 2, m.frameHeight - 2, 0, 0, w, height);
   ctx.restore();
 }

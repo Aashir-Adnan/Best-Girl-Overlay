@@ -75,6 +75,15 @@ def largest_component(alpha: np.ndarray) -> np.ndarray:
     return (alpha * keep).astype(np.uint8)
 
 
+def soften(rgba: np.ndarray, sigma: float = 1.3) -> np.ndarray:
+    """Soften the cut line inward, so fur ends gradually and no background shows."""
+    a = rgba[..., 3].astype(np.float32) / 255
+    soft = cv2.GaussianBlur(a, (0, 0), sigma, borderType=cv2.BORDER_REPLICATE)
+    out = rgba.copy()
+    out[..., 3] = (np.minimum(a, np.clip((soft - 0.3) / 0.65, 0, 1)) * 255).astype(np.uint8)
+    return out
+
+
 def matte(frames: list[Path], model: str, smooth: bool) -> list[np.ndarray]:
     from rembg import new_session, remove
 
@@ -113,7 +122,7 @@ def pack(cutout_dir: Path, name: str, height: int, fps: float, facing: str, alig
     """align: union = one crop for all frames (still camera, she stays put)
               track = follow her sideways (she walks across the camera frame)
               each  = crop every frame to her own outline (separate photos)"""
-    frames = [np.array(Image.open(p).convert("RGBA")) for p in sorted(cutout_dir.glob("c_*.png"))]
+    frames = [soften(np.array(Image.open(p).convert("RGBA"))) for p in sorted(cutout_dir.glob("c_*.png"))]
     if not frames:
         sys.exit(f"no cut-out frames in {cutout_dir}")
 

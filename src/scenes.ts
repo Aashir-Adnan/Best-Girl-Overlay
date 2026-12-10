@@ -30,6 +30,9 @@ export interface LayerDef {
    *  side out over this fraction of the width, e.g. 0.2, so she melts into
    *  the bed instead of ending in a straight edge. */
   fadeEdge?: number;
+  /** Hide this fraction of the layer's bottom, e.g. a leg that would hang out
+   *  below the bed. */
+  cropBottom?: number;
 }
 
 export interface SceneDef {
@@ -161,6 +164,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number
     const bottom = H - (l.bottom ?? 0) * s;
     ctx.save();
     ctx.globalAlpha = alpha * (l.opacity ?? 1);
+    if (l.cropBottom) {
+      ctx.beginPath();
+      ctx.rect(x, bottom - h, w, h * (1 - l.cropBottom));
+      ctx.clip();
+    }
     if (l.anim && l.fadeEdge && dockedSide(l.anim)) {
       // Draw off-screen, erase the cut side with a gradient, then composite.
       const dpr = window.devicePixelRatio || 1;
@@ -175,10 +183,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number
       const fw = w * l.fadeEdge;
       const g = right ? o.createLinearGradient(w - fw, 0, w, 0) : o.createLinearGradient(fw, 0, 0, 0);
       g.addColorStop(0, "rgba(0,0,0,0)");
-      g.addColorStop(1, "rgba(0,0,0,1)");
+      g.addColorStop(0.9, "rgba(0,0,0,1)");                // fully gone before the edge
       o.globalCompositeOperation = "destination-out";
       o.fillStyle = g;
-      o.fillRect(right ? w - fw : 0, 0, fw, h);
+      o.fillRect(right ? w - fw : -2, -2, fw + 4, h + 4);
       o.globalCompositeOperation = "source-over";
       ctx.drawImage(scratch, x, bottom - h, w, h);
     } else if (l.anim) {

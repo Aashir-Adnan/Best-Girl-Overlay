@@ -20,7 +20,15 @@ def crop(entry, files, pad=4):
     x1 = min(ims[0].width, max(b[2] for b in boxes) + pad)
     y1 = min(ims[0].height, max(b[3] for b in boxes) + pad)
     for im, f in zip(ims, files):
-        im.crop((x0, y0, x1, y1)).save(d / f, optimize=True)
+        im = im.crop((x0, y0, x1, y1))
+        # Soft shadows reach past the crop: shift alpha down by whatever is
+        # left at the border, so they fade to nothing instead of ending in a box.
+        a = im.getchannel("A")
+        w, h = a.size
+        rim = max(a.crop(b).getextrema()[1] for b in ((0, 0, w, 1), (0, h - 1, w, h), (0, 0, 1, h), (w - 1, 0, w, h)))
+        if 0 < rim < 200:
+            im.putalpha(a.point(lambda v, r=rim: max(0, round((v - r) * 255 / (255 - r)))))
+        im.save(d / f, optimize=True)
     entry["size"] = [x1 - x0, y1 - y0]
     return x0, y0
 
