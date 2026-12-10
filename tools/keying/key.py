@@ -225,6 +225,10 @@ def main() -> None:
     ap.add_argument("--facing", choices=["left", "right"], default="right", help="which way she faces in the clip")
     ap.add_argument("--align", choices=["union", "track", "each"],
                     help="cropping: union (still camera), track (walk clips), each (separate photos). Default picks for you")
+    ap.add_argument("--mirror", action="store_true", help="draw her mirrored in the app")
+    ap.add_argument("--pingpong", action="store_true", help="loop forward then backward (short clips that don't loop cleanly)")
+    ap.add_argument("--dock", choices=["left", "right"],
+                    help="she is cut off by the camera frame on this side: the app puts that side flush with the screen edge")
     ap.add_argument("--repack", action="store_true", help="re-pack existing work/<name>/cutout frames (after hand edits)")
     args = ap.parse_args()
 
@@ -253,6 +257,15 @@ def main() -> None:
     source = (work / "source").read_text() if (work / "source").exists() else "video"
     align = args.align or ("each" if source == "photos" else "track" if args.name == "walk" else "union")
     out = pack(cutouts, args.name, args.height, args.fps, args.facing, align)
+    if args.mirror or args.dock or args.pingpong:
+        m = json.loads((out / "manifest.json").read_text())
+        if args.mirror:
+            m["mirror"] = True
+        if args.dock:
+            m["dock"] = args.dock
+        if args.pingpong:
+            m["pingpong"] = True
+        (out / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
     print(f"  wrote {out.relative_to(ROOT)}  (check preview.webp)")
 
 

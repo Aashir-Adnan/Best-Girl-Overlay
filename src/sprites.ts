@@ -10,6 +10,13 @@ export interface Manifest {
   fps: number;
   /** Which way she faces in the source footage. */
   facing?: "left" | "right";
+  /** Draw mirrored. */
+  mirror?: boolean;
+  /** The camera cut her off on this side of the source frame: put that side
+   *  flush against the screen edge so the cut is hidden. */
+  dock?: "left" | "right";
+  /** Play forward then backward (short clips that don't loop cleanly). */
+  pingpong?: boolean;
 }
 
 export interface Anim {
@@ -26,6 +33,7 @@ export const ANIMS = [
   "pose-left",   // left paw pressing / lifted
   "pose-right",  // right paw pressing / lifted
   "pose-both",   // optional: both paws (space bar); falls back to left/right
+  "paw",         // one real foreleg + paw, toes down; mirrored for the other side
   // Typing, layered alternative (bongo-cat style, needs paws cut out separately).
   "sit",         // body without front paws
   "paw-left",    // 2 frames: up, down
@@ -56,6 +64,27 @@ export async function loadAll(): Promise<Partial<Record<AnimName, Anim>>> {
   return out;
 }
 
+/** Frame index at time t (seconds), honouring pingpong. */
+export function frameAt(anim: Anim, t: number): number {
+  const m = anim.manifest;
+  const i = Math.floor(t * m.fps);
+  if (!m.pingpong || m.frames < 3) return i;
+  const period = 2 * (m.frames - 1);
+  const k = ((i % period) + period) % period;
+  return k < m.frames ? k : period - k;
+}
+
+export function widthFor(anim: Anim, height: number): number {
+  return (anim.manifest.frameWidth / anim.manifest.frameHeight) * height;
+}
+
+/** Which screen side the camera cut ends up on after mirroring. */
+export function dockedSide(anim: Anim): "left" | "right" | undefined {
+  const d = anim.manifest.dock;
+  if (!d) return undefined;
+  return anim.manifest.mirror ? (d === "left" ? "right" : "left") : d;
+}
+
 export function drawFrame(
   ctx: CanvasRenderingContext2D, anim: Anim, frame: number,
   x: number, bottom: number, height: number, flip = false,
@@ -67,7 +96,7 @@ export function drawFrame(
   const w = (m.frameWidth / m.frameHeight) * height;
   ctx.save();
   ctx.translate(x, bottom - height);
-  if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+  if (flip !== Boolean(m.mirror)) { ctx.translate(w, 0); ctx.scale(-1, 1); }
   ctx.drawImage(anim.image, sx, sy, m.frameWidth, m.frameHeight, 0, 0, w, height);
   ctx.restore();
 }

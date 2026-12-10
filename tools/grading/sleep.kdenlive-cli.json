@@ -1,0 +1,82 @@
+{
+  "bin": [
+    {
+      "duration": 52.801995,
+      "id": "clip0",
+      "name": "vid06",
+      "source": "../../footage/src/vid06.mp4",
+      "type": "video"
+    }
+  ],
+  "guides": [],
+  "metadata": {
+    "created": "2026-12-10T16:41:51.818789",
+    "modified": "2026-12-10T16:43:19.497739",
+    "software": "kdenlive-cli 1.0"
+  },
+  "name": "paw-overlay sleep grade",
+  "profile": {
+    "dar_den": 9,
+    "dar_num": 16,
+    "fps_den": 1,
+    "fps_num": 30,
+    "height": 640,
+    "name": "custom",
+    "progressive": true,
+    "width": 360
+  },
+  "tracks": [
+    {
+      "clips": [
+        {
+          "clip_id": "clip0",
+          "filters": [
+            {
+              "enabled": true,
+              "mlt_service": "avfilter.colortemperature",
+              "name": "white_balance",
+              "params": {
+                "temperature": 7200.0
+              }
+            },
+            {
+              "enabled": true,
+              "mlt_service": "brightness",
+              "name": "brightness",
+              "params": {
+                "level": 1.25
+              }
+            },
+            {
+              "enabled": true,
+              "mlt_service": "brightness",
+              "name": "contrast",
+              "params": {
+                "level": 1.03
+              }
+            },
+            {
+              "enabled": true,
+              "mlt_service": "avfilter.eq",
+              "name": "saturation",
+              "params": {
+                "saturation": 1.0
+              }
+            }
+          ],
+          "in": 22.8,
+          "out": 24.9,
+          "position": 0.0
+        }
+      ],
+      "hide": false,
+      "id": 0,
+      "locked": false,
+      "mute": false,
+      "name": "sleep",
+      "type": "video"
+    }
+  ],
+  "transitions": [],
+  "version": "1.0"
+}

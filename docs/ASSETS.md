@@ -1,5 +1,20 @@
 # Her photos and footage
 
+## What's in use now
+
+| Sprite | Source | Notes |
+| --- | --- | --- |
+| `pose-rest` | `img12.jpg`: lying down facing the camera | Leash removed (large blue regions only) |
+| `paw` | `img22.jpg`: her front paw, rotated toes-down | Colour-matched to her legs in img12; mirrored for the left paw |
+| `sleep` | `vid06.mp4`, 22.8–24.9 s, 10 fps, 21 frames | Graded in Kdenlive (see `tools/grading`); mirrored and docked to the right screen edge, where the camera cut her off; plays forward then back |
+| `walk` | none yet | No side-on walking clip in the footage. When idle she always sleeps until there is one |
+
+Typing layout: her body photo behind a keyboard (left paw) and mouse (right
+paw). Her real paw taps keys, presses on clicks and follows the mouse.
+
+Source media lives in `footage/` (git-ignored).
+
+
 Everything she does on screen is cut from real photos and video of her: no
 drawn paws, no cartoon rig. `tools/keying/key.py` removes the background and
 writes a sprite sheet to `public/dog/<name>/`.

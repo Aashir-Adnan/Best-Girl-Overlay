@@ -11,3 +11,4 @@ tools/keying/.venv/
 *.webm
 .DS_Store
 __pycache__/
+footage/
