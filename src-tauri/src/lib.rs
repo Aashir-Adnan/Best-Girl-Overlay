@@ -1,0 +1,83 @@
+mod input;
+
+use std::sync::atomic::Ordering;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Manager, PhysicalPosition, PhysicalSize};
+
+/// Height of the overlay strip along the bottom of the screen.
+const STRIP_HEIGHT: u32 = 280;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let window = app.get_webview_window("main").expect("main window");
+
+            // Full-width strip at the bottom so she can walk edge to edge.
+            // (Wayland compositors ignore client positioning: see packaging/linux/hyprland.conf.)
+            if let Ok(Some(monitor)) = window.primary_monitor() {
+                let size = monitor.size();
+                let pos = monitor.position();
+                let h = (STRIP_HEIGHT as f64 * monitor.scale_factor()) as u32;
+                let _ = window.set_size(PhysicalSize::new(size.width, h));
+                let _ = window.set_position(PhysicalPosition::new(
+                    pos.x,
+                    pos.y + size.height as i32 - h as i32 - (48.0 * monitor.scale_factor()) as i32,
+                ));
+            }
+            // Clicks pass through to whatever is underneath.
+            let _ = window.set_ignore_cursor_events(true);
+
+            let activity = input::start(app.handle().clone());
+
+            let pause = CheckMenuItem::with_id(app, "pause", "Pause", true, false, None::<&str>)?;
+            let hide = CheckMenuItem::with_id(app, "hide", "Hide", true, false, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&pause, &hide, &quit])?;
+
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Paw Overlay")
+                .menu(&menu)
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "pause" => {
+                        let p = !activity.paused.load(Ordering::Relaxed);
+                        activity.paused.store(p, Ordering::Relaxed);
+                    }
+                    "hide" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            if w.is_visible().unwrap_or(true) {
+                                let _ = w.hide();
+                            } else {
+                                let _ = w.show();
+                            }
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::input::{paw_for_key, Paw};
+
+    #[test]
+    fn key_sides() {
+        assert_eq!(paw_for_key("KeyQ"), Paw::Left);
+        assert_eq!(paw_for_key("KEY_Q"), Paw::Left);
+        assert_eq!(paw_for_key("Num3"), Paw::Left);
+        assert_eq!(paw_for_key("KEY_LEFTSHIFT"), Paw::Left);
+        assert_eq!(paw_for_key("KeyP"), Paw::Right);
+        assert_eq!(paw_for_key("KEY_ENTER"), Paw::Right);
+        assert_eq!(paw_for_key("Space"), Paw::Both);
+        assert_eq!(paw_for_key("KEY_SPACE"), Paw::Both);
+    }
+}

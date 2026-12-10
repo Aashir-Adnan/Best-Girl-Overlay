@@ -1,0 +1,12 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+tools/keying/work/
+tools/keying/.venv/
+# Source videos stay local: only the cut-out sprites get committed
+*.mp4
+*.mov
+*.mkv
+*.webm
+.DS_Store

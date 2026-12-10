@@ -1,0 +1,20 @@
+[project]
+name = "paw-keying"
+version = "0.1.0"
+description = "Cut the dog out of a video and pack the frames into a sprite sheet"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "rembg[cpu]>=2.0.60",
+  "opencv-python-headless>=4.10",
+  "pillow>=10.4",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+gpu = ["onnxruntime-gpu>=1.19"]
+
+[project.scripts]
+paw-key = "key:main"
+
+[tool.uv]
+package = false

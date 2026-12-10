@@ -1,0 +1,67 @@
+// Loads the dog's animations from public/dog/<name>/ (produced by tools/keying).
+// Each folder holds sheet.png + manifest.json. Missing folders fall back to
+// placeholder drawings so the app runs before real assets exist.
+
+export interface Manifest {
+  frameWidth: number;
+  frameHeight: number;
+  frames: number;
+  columns: number;
+  fps: number;
+  /** Which way she faces in the source footage. */
+  facing?: "left" | "right";
+}
+
+export interface Anim {
+  name: string;
+  manifest: Manifest;
+  image: HTMLImageElement;
+}
+
+export const ANIMS = [
+  "sleep",       // idle loop, curled up
+  "walk",        // walk cycle, in place (we translate it across the screen)
+  "sit",         // body sitting behind the keyboard
+  "paw-left",    // 2 frames: up, down
+  "paw-right",   // 2 frames: up, down
+] as const;
+export type AnimName = (typeof ANIMS)[number];
+
+async function loadOne(name: string): Promise<Anim | null> {
+  try {
+    const res = await fetch(`/dog/${name}/manifest.json`);
+    if (!res.ok) return null;
+    const manifest = (await res.json()) as Manifest;
+    const image = new Image();
+    image.src = `/dog/${name}/sheet.png`;
+    await image.decode();
+    return { name, manifest, image };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadAll(): Promise<Partial<Record<AnimName, Anim>>> {
+  const out: Partial<Record<AnimName, Anim>> = {};
+  await Promise.all(ANIMS.map(async (n) => {
+    const a = await loadOne(n);
+    if (a) out[n] = a;
+  }));
+  return out;
+}
+
+export function drawFrame(
+  ctx: CanvasRenderingContext2D, anim: Anim, frame: number,
+  x: number, bottom: number, height: number, flip = false,
+) {
+  const m = anim.manifest;
+  const f = ((frame % m.frames) + m.frames) % m.frames;
+  const sx = (f % m.columns) * m.frameWidth;
+  const sy = Math.floor(f / m.columns) * m.frameHeight;
+  const w = (m.frameWidth / m.frameHeight) * height;
+  ctx.save();
+  ctx.translate(x, bottom - height);
+  if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(anim.image, sx, sy, m.frameWidth, m.frameHeight, 0, 0, w, height);
+  ctx.restore();
+}

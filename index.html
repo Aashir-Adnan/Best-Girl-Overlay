@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>paw-overlay</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #hint { position: fixed; right: 12px; bottom: 8px; font: 12px system-ui; color: #fff;
+              background: #000a; padding: 4px 8px; border-radius: 6px; display: none; }
+    </style>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div id="hint"></div>
+  </body>
+</html>
