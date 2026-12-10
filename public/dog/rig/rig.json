@@ -6,8 +6,7 @@
       "down": "footage/src/img12.jpg",
       "side": "footage/src/img14.jpg",
       "side-down": "footage/src/img15.jpg",
-      "side-up": "footage/src/img04.jpg",
-      "up": "footage/src/img24.jpg"
+      "side-up": "footage/src/img04.jpg"
     },
     "legs": "footage/src/img24.jpg (right foreleg, mirrored for the left)"
   },
@@ -117,15 +116,6 @@
       "h": 199,
       "yaw": -55,
       "pitch": 28
-    },
-    "up": {
-      "file": "head-up.png",
-      "x": 46.35000000000002,
-      "y": 2.6000000000000227,
-      "w": 208,
-      "h": 203,
-      "yaw": -34,
-      "pitch": 58
     }
   }
 }

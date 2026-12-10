@@ -8,7 +8,6 @@
 
 use crate::input::Activity;
 use serde::Serialize;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -25,7 +24,7 @@ pub fn start(app: AppHandle, activity: Arc<Activity>, monitor: Option<[f64; 4]>)
         let mut last = None;
         loop {
             std::thread::sleep(Duration::from_millis(33));
-            if activity.paused.load(Ordering::Relaxed) {
+            if activity.private() {
                 continue;
             }
             let Some(pos) = position(&app, monitor) else {

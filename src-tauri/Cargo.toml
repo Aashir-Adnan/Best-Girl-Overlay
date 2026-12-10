@@ -17,13 +17,21 @@ tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Windows + Linux/X11: global low-level hooks (SetWindowsHookEx / XRecord)
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
-rdev = "0.5"
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
 
-# Linux/Wayland: compositors block global hooks, so read /dev/input directly
+# Wayland: compositors don't share input, so read /dev/input. X11: XInput2.
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.12"
+libc = "0.2"
+x11rb = { version = "0.13", features = ["xinput", "xtest"] }
+
+# Windows: Raw Input, which only listens and can't alter or hold up typing
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 codegen-units = 1

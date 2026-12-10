@@ -10,9 +10,14 @@ export interface HeadPart {
   img: HTMLImageElement;
 }
 
-interface Look { head: HeadPart; mirror: boolean; yaw: number; pitch: number }
+interface Look {
+  head: HeadPart; mirror: boolean; yaw: number; pitch: number;
+  /** Cursor directions this look answers to: [yaw, pitch] in degrees. */
+  at: [number, number][];
+}
 
 const DEPTH = 380;          // how far "in front of" the screen she sits, px at a 280 px strip
+const HIGH: [number, number] = [20, 60];   // looking up to one side also covers straight up
 const SWITCH_MARGIN = 9;    // degrees a new look must win by, so she doesn't flicker
 const DWELL_MS = 160;       // shortest time on one look
 const FADE_MS = 130;
@@ -31,20 +36,27 @@ export class Gaze {
 
   constructor(heads: Record<string, HeadPart>, private neck: [number, number]) {
     this.looks = Object.values(heads).flatMap((head) => {
-      const l: Look = { head, mirror: false, yaw: head.yaw, pitch: head.pitch };
-      return head.yaw ? [l, { ...l, mirror: true, yaw: -head.yaw }] : [l];
+      const look = (mirror: boolean): Look => {
+        const yaw = mirror ? -head.yaw : head.yaw;
+        const at: Look["at"] = [[yaw, head.pitch]];
+        if (yaw && head.pitch > 0) at.push([Math.sign(yaw) * HIGH[0], HIGH[1]]);
+        return { head, mirror, yaw, pitch: head.pitch, at };
+      };
+      return head.yaw ? [look(false), look(true)] : [look(false)];
     });
     this.cur = this.looks.find((l) => !l.yaw && !l.pitch) ?? this.looks[0];
   }
 
-  /** dx, dy: cursor minus her head, in px at a 280 px strip. */
-  update(dx: number, dy: number, now: number, dt: number) {
-    const yaw = Math.atan2(dx, DEPTH) * DEG;
+  /** dx, dy: cursor minus her head, in px at a 280 px strip. room: how far the
+   *  cursor can get from her on that side. She sits near a screen edge, so on
+   *  the short side a small distance already has to mean a full turn. */
+  update(dx: number, dy: number, room: number, now: number, dt: number) {
+    const yaw = Math.atan2(dx, clamp(room * 0.55, 60, DEPTH)) * DEG;
     const pitch = Math.atan2(-dy, Math.hypot(DEPTH, dx)) * DEG;
     const k = 1 - Math.exp(-dt * 9);              // a dog's quick but not instant turn
     this.yaw += (yaw - this.yaw) * k;
     this.pitch += (pitch - this.pitch) * k;
-    const off = (l: Look) => Math.hypot(this.yaw - l.yaw, (this.pitch - l.pitch) * 1.15);
+    const off = (l: Look) => Math.min(...l.at.map(([y, p]) => Math.hypot(this.yaw - y, (this.pitch - p) * 1.15)));
     const best = this.looks.reduce((a, b) => (off(b) < off(a) ? b : a));
     if (best !== this.cur && now - this.since > DWELL_MS && off(best) < off(this.cur) - SWITCH_MARGIN) {
       this.prev = this.cur;

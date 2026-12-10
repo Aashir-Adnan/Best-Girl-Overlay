@@ -1,7 +1,9 @@
 mod cursor;
 mod input;
+mod private;
 
-use std::sync::atomic::Ordering;
+use private::Private;
+use std::sync::Arc;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, PhysicalPosition, PhysicalSize};
@@ -9,7 +11,6 @@ use tauri::{Manager, PhysicalPosition, PhysicalSize};
 /// Height of the overlay strip along the bottom of the screen.
 const STRIP_HEIGHT: u32 = 280;
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[derive(serde::Serialize)]
 struct UserScene {
     dir: String,
@@ -37,9 +38,50 @@ fn user_scenes(app: tauri::AppHandle) -> Vec<UserScene> {
     out
 }
 
+/// Ctrl+Alt+P switches private mode. The system watches for this one
+/// combination itself, so it works while we aren't listening. Wayland has no
+/// such thing: bind `paw-overlay --private` in the desktop's settings there.
+fn shortcut(app: &tauri::AppHandle) {
+    use tauri_plugin_global_shortcut::{Builder, ShortcutState};
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return;
+    }
+    let plugin = Builder::new()
+        .with_shortcuts(["ctrl+alt+p"])
+        .map(|b| b.with_handler(|app, _, e| {
+            if e.state == ShortcutState::Pressed {
+                private::toggle(app);
+            }
+        }));
+    // Another program may already own it; the tray still works.
+    if let Err(e) = plugin.map_err(|e| e.to_string()).and_then(|b| app.plugin(b.build()).map_err(|e| e.to_string())) {
+        eprintln!("[shortcut] Ctrl+Alt+P not available: {e}");
+    }
+}
+
+/// Wayland apps can't place themselves or stay on top. Hyprland has a window
+/// rule for that; everywhere else go through XWayland, which allows both.
+#[cfg(target_os = "linux")]
+fn pick_display() {
+    let set = |k: &str| std::env::var_os(k).is_some();
+    if set("WAYLAND_DISPLAY") && set("DISPLAY") && !set("HYPRLAND_INSTANCE_SIGNATURE") && !set("GDK_BACKEND") {
+        std::env::set_var("GDK_BACKEND", "x11");
+    }
+}
+
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    pick_display();
+
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![user_scenes])
+        .invoke_handler(tauri::generate_handler![user_scenes, private::is_private])
+        // Starting it twice doesn't add a second dog; it passes the request on.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let now = app.state::<Private>().activity.private();
+            if let Some(on) = private::from_args(&args, now) {
+                private::set(app, on);
+            }
+        }))
         .setup(|app| {
             let window = app.get_webview_window("main").expect("main window");
 
@@ -69,23 +111,29 @@ pub fn run() {
             // Clicks pass through to whatever is underneath.
             let _ = window.set_ignore_cursor_events(true);
 
-            let activity = input::start(app.handle().clone());
-            cursor::start(app.handle().clone(), activity.clone(), screen);
+            let activity = Arc::new(input::Activity::default());
+            let args: Vec<String> = std::env::args().collect();
+            let remembered = private::remembered(app.handle());
+            let start_private = private::from_args(&args, false).unwrap_or(remembered);
+            let private_item = CheckMenuItem::with_id(app, "private", "Private mode (she just sleeps)", true, false, None::<&str>)?;
+            app.manage(Private { activity: activity.clone(), item: private_item.clone() });
+            // Before anything listens, so a private start never hears a key.
+            private::set(app.handle(), start_private);
 
-            let pause = CheckMenuItem::with_id(app, "pause", "Pause", true, false, None::<&str>)?;
+            input::start(app.handle().clone(), activity.clone());
+            cursor::start(app.handle().clone(), activity, screen);
+            shortcut(app.handle());
+
             let hide = CheckMenuItem::with_id(app, "hide", "Hide", true, false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&pause, &hide, &quit])?;
+            let menu = Menu::with_items(app, &[&private_item, &hide, &quit])?;
 
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Paw Overlay")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "pause" => {
-                        let p = !activity.paused.load(Ordering::Relaxed);
-                        activity.paused.store(p, Ordering::Relaxed);
-                    }
+                    "private" => private::toggle(app),
                     "hide" => {
                         if let Some(w) = app.get_webview_window("main") {
                             if w.is_visible().unwrap_or(true) {
@@ -104,36 +152,4 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::input::{key_position, paw_for_key, Paw};
-
-    #[test]
-    fn key_sides() {
-        assert_eq!(paw_for_key("KeyQ"), Paw::Left);
-        assert_eq!(paw_for_key("KEY_Q"), Paw::Left);
-        assert_eq!(paw_for_key("Num3"), Paw::Left);
-        assert_eq!(paw_for_key("KEY_LEFTSHIFT"), Paw::Left);
-        assert_eq!(paw_for_key("KeyP"), Paw::Right);
-        assert_eq!(paw_for_key("KEY_ENTER"), Paw::Right);
-        assert_eq!(paw_for_key("Space"), Paw::Both);
-        assert_eq!(paw_for_key("KEY_SPACE"), Paw::Both);
-    }
-
-    #[test]
-    fn key_positions_agree_across_backends() {
-        for (rdev, evdev) in [("KeyQ", "KEY_Q"), ("Num5", "KEY_5"), ("Return", "KEY_ENTER"),
-                              ("ShiftLeft", "KEY_LEFTSHIFT"), ("SemiColon", "KEY_SEMICOLON"),
-                              ("BackQuote", "KEY_GRAVE"), ("Space", "KEY_SPACE"), ("F5", "KEY_F5")] {
-            assert_eq!(key_position(rdev), key_position(evdev), "{rdev} vs {evdev}");
-        }
-        let q = key_position("KEY_Q");
-        let p = key_position("KEY_P");
-        let z = key_position("KEY_Z");
-        assert!(q[0] < p[0], "Q left of P");
-        assert!(z[1] > q[1], "Z row below Q row");
-        assert_eq!(key_position("KEY_SPACE"), [0.5, 1.0]);
-    }
 }

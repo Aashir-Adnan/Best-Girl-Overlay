@@ -1,29 +1,24 @@
 # Paw Overlay
 
 A transparent, click-through desktop overlay where my dog types along with my
-keyboard and paws at the mouse. When I stop for a while she wanders across the
-bottom of the screen or curls up and sleeps.
+keyboard, paws at the mouse and follows the cursor with her head. When I stop
+for a while she curls up in her bed.
 
 Runs on **Windows** and **Linux** (X11 and Wayland).
 
-## Status
-
-| Piece | State |
-| --- | --- |
-| Overlay window (transparent, always on top, click-through, tray menu) | written |
-| Global input: Windows hooks, X11 XRecord, Wayland evdev | written, compiled in CI |
-| Renderer: typing (photo poses) / walking / sleeping | working with placeholder art |
-| Keying pipeline (video to transparent sprite sheet) | working, waiting on her footage |
-| Installers (Windows .exe/.msi, Linux AppImage/.deb/.rpm) | release workflow on tag |
+- [Install](docs/INSTALL.md)
+- [Private mode](docs/INSTALL.md#private-mode): she just sleeps, and nothing is read
+- [Privacy](docs/PRIVACY.md): no key logging, nothing stored, nothing sent
+- [Add your own scenes](docs/SCENES.md)
 
 ## Layout
 
 ```
 src/                 canvas renderer + state machine (TypeScript)
 src-tauri/src/input  global keyboard/mouse capture (Rust)
-public/dog/<anim>/   her sprite sheets: pose-rest/left/right, sleep, walk
+public/dog/          her cut-outs: rig/ (body, legs, heads) and sleep/
 tools/keying/        cut her out of a video into a sprite sheet
-packaging/linux/     Hyprland window rule
+packaging/linux/     install script, Hyprland rule and key bind
 docs/                research, footage guide, install notes
 ```
 
@@ -36,19 +31,12 @@ npm install
 npm run tauri dev
 ```
 
-## Add her footage
+## Her pictures
 
-See [docs/ASSETS.md](docs/ASSETS.md). In short:
+See [docs/ASSETS.md](docs/ASSETS.md).
 
-```bash
-cd tools/keying
-uv run key.py ~/Pictures/rest.jpg --name pose-rest
-uv run key.py ~/Pictures/left.jpg --name pose-left
-uv run key.py ~/Videos/sleep.mp4 --name sleep --start 2 --end 6 --smooth
-uv run key.py ~/Videos/walk.mp4  --name walk  --start 10.4 --end 11.6 --facing left
-```
+## Release
 
-## Install
-
-See [docs/INSTALL.md](docs/INSTALL.md). Tag a release (`git tag v0.1.0 && git push --tags`)
-and GitHub Actions builds the installers into a draft release.
+Set the version in `src-tauri/tauri.conf.json`, then `git tag vX.Y.Z && git push --tags`.
+GitHub Actions builds the Windows and Linux installers into a draft release;
+publish it once you've tried them.

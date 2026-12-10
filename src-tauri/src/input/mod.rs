@@ -1,73 +1,81 @@
-//! Global input capture.
+//! What her paws react to: where on the keyboard a press landed, clicks, and
+//! how far the mouse moved.
 //!
-//! Backends push into a shared [`Activity`] accumulator; a 60 Hz emitter thread
-//! forwards a compact snapshot to the webview: where on a standard keyboard
-//! each press landed (so a paw can reach for that key), clicks, and how far the
-//! mouse moved. Nothing is logged or stored, and it never leaves the app.
+//! This is not a key logger, and it's built so it can't quietly become one:
+//! - Backends turn the hardware key number into a spot on the keyboard picture
+//!   straight away. Characters, words, window titles and timing are never read.
+//! - A spot lives in memory for about 16 ms, until her paw is told to go there.
+//!   Nothing is written to disk, printed or sent anywhere. The tests below fail
+//!   if this folder ever gains file-writing, network or logging code.
+//! - In private mode (see `private.rs`) the devices are closed, not just ignored.
 
-#[cfg(any(windows, target_os = "linux"))]
-mod rdev_backend;
 #[cfg(target_os = "linux")]
 mod evdev_backend;
+#[cfg(target_os = "linux")]
+mod x11_backend;
+#[cfg(windows)]
+mod windows_backend;
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
+/// How often a backend checks whether private mode was switched on.
+const CHECK_MS: i32 = 100;
+
 #[derive(Default)]
 pub struct Activity {
-    left: AtomicU32,
-    right: AtomicU32,
     clicks: AtomicU32,
     dx: AtomicI64,
     dy: AtomicI64,
     keys: Mutex<Vec<[f32; 2]>>,
-    pub paused: AtomicBool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Paw {
-    Left,
-    Right,
-    Both,
+    private: AtomicBool,
 }
 
 impl Activity {
-    /// A key went down: queue where it sits, and count it for its paw.
-    pub fn key_named(&self, name: &str) {
-        let pos = key_position(name);
+    /// A key went down. `code` is the hardware key number (Linux numbering).
+    fn key(&self, code: u16) {
+        if self.private() {
+            return;
+        }
         if let Ok(mut q) = self.keys.lock() {
             if q.len() < 32 {
-                q.push(pos);
+                q.push(key_spot(code));
             }
         }
-        self.key(paw_for_key(name));
     }
-    pub fn key(&self, paw: Paw) {
-        match paw {
-            Paw::Left => self.left.fetch_add(1, Ordering::Relaxed),
-            Paw::Right => self.right.fetch_add(1, Ordering::Relaxed),
-            Paw::Both => {
-                self.left.fetch_add(1, Ordering::Relaxed);
-                self.right.fetch_add(1, Ordering::Relaxed)
-            }
-        };
+    fn click(&self) {
+        if !self.private() {
+            self.clicks.fetch_add(1, Relaxed);
+        }
     }
-    pub fn click(&self) {
-        self.clicks.fetch_add(1, Ordering::Relaxed);
+    fn moved(&self, dx: i64, dy: i64) {
+        if !self.private() {
+            self.dx.fetch_add(dx, Relaxed);
+            self.dy.fetch_add(dy, Relaxed);
+        }
     }
-    pub fn mouse_delta(&self, dx: i64, dy: i64) {
-        self.dx.fetch_add(dx, Ordering::Relaxed);
-        self.dy.fetch_add(dy, Ordering::Relaxed);
+    pub fn private(&self) -> bool {
+        self.private.load(Relaxed)
+    }
+    pub fn set_private(&self, on: bool) {
+        self.private.store(on, Relaxed);
+        self.take(); // forget anything still waiting
+    }
+    fn take(&self) -> Snapshot {
+        Snapshot {
+            clicks: self.clicks.swap(0, Relaxed),
+            dx: self.dx.swap(0, Relaxed),
+            dy: self.dy.swap(0, Relaxed),
+            keys: self.keys.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default(),
+        }
     }
 }
 
 #[derive(Serialize, Clone)]
 struct Snapshot {
-    left: u32,
-    right: u32,
     clicks: u32,
     dx: i64,
     dy: i64,
@@ -77,178 +85,185 @@ struct Snapshot {
 }
 
 #[derive(Serialize, Clone)]
-pub struct BackendStatus {
-    pub backend: &'static str,
-    pub ok: bool,
-    pub message: String,
+struct Status {
+    ok: bool,
+    message: String,
 }
 
-/// Which half of the keyboard a key sits on. Accepts both rdev names (`KeyQ`,
-/// `Num1`, `ShiftLeft`) and evdev names (`KEY_Q`, `KEY_1`, `KEY_LEFTSHIFT`).
-pub fn paw_for_key(name: &str) -> Paw {
-    let n = name
-        .trim_start_matches("KEY_")
-        .trim_start_matches("Key")
-        .trim_start_matches("Num")
-        .to_ascii_uppercase();
-    const LEFT: &[&str] = &[
-        "ESC", "ESCAPE", "GRAVE", "BACKQUOTE", "TAB", "CAPSLOCK", "LEFTSHIFT", "SHIFTLEFT",
-        "LEFTCTRL", "CONTROLLEFT", "LEFTALT", "ALT", "LEFTMETA", "METALEFT", "1", "2", "3", "4",
-        "5", "Q", "W", "E", "R", "T", "A", "S", "D", "F", "G", "Z", "X", "C", "V", "B", "F1",
-        "F2", "F3", "F4", "F5", "F6",
-    ];
-    if n == "SPACE" {
-        Paw::Both
-    } else if LEFT.contains(&n.as_str()) {
-        Paw::Left
-    } else {
-        Paw::Right
-    }
-}
-
-/// Strip backend prefixes and map rdev/evdev spellings onto one name.
-fn canonical(name: &str) -> String {
-    let n = name.trim_start_matches("KEY_");
-    let n = if n.len() > 3 && n.starts_with("Key") { &n[3..] } else { n };
-    let n = if n.len() > 3 && n.starts_with("Num") && n[3..].chars().all(|c| c.is_ascii_digit()) { &n[3..] } else { n };
-    let up = n.to_ascii_uppercase();
-    let alias = match up.as_str() {
-        "BACKQUOTE" | "GRAVE" => "GRAVE",
-        "ESCAPE" | "ESC" => "ESC",
-        "RETURN" | "ENTER" | "KPENTER" => "ENTER",
-        "BACKSPACE" => "BACKSPACE",
-        "LEFTBRACKET" | "LEFTBRACE" => "LBRACKET",
-        "RIGHTBRACKET" | "RIGHTBRACE" => "RBRACKET",
-        "BACKSLASH" | "INTLBACKSLASH" => "BACKSLASH",
-        "SEMICOLON" => "SEMICOLON",
-        "QUOTE" | "APOSTROPHE" => "QUOTE",
-        "DOT" | "PERIOD" => "DOT",
-        "SHIFTLEFT" | "LEFTSHIFT" => "LSHIFT",
-        "SHIFTRIGHT" | "RIGHTSHIFT" => "RSHIFT",
-        "CONTROLLEFT" | "LEFTCTRL" => "LCTRL",
-        "CONTROLRIGHT" | "RIGHTCTRL" => "RCTRL",
-        "ALT" | "LEFTALT" => "LALT",
-        "ALTGR" | "RIGHTALT" => "RALT",
-        "METALEFT" | "LEFTMETA" => "LMETA",
-        "METARIGHT" | "RIGHTMETA" => "RMETA",
-        "UPARROW" | "UP" => "UP",
-        "DOWNARROW" | "DOWN" => "DOWN",
-        "LEFTARROW" | "LEFT" => "LEFT",
-        "RIGHTARROW" | "RIGHT" => "RIGHT",
-        other => other,
-    };
-    alias.to_string()
-}
-
-/// Where a key sits on a standard (ANSI) keyboard: [x, y], both 0..1.
-/// x is in key widths across a 15-unit board, y is the row (0 = number row,
-/// 4 = space bar row). Function keys share the number row.
-pub fn key_position(name: &str) -> [f32; 2] {
-    const ROWS: [&[&str]; 4] = [
-        &["GRAVE", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "MINUS", "EQUAL"],
-        &["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "LBRACKET", "RBRACKET"],
-        &["A", "S", "D", "F", "G", "H", "J", "K", "L", "SEMICOLON", "QUOTE"],
-        &["Z", "X", "C", "V", "B", "N", "M", "COMMA", "DOT", "SLASH"],
-    ];
-    // Left edge (in key units) of the first key in each row above.
-    const START: [f32; 4] = [0.0, 1.5, 1.75, 2.25];
-    let k = canonical(name);
-    let (x, row): (f32, f32) = 'found: {
-        for (r, keys) in ROWS.iter().enumerate() {
-            if let Some(i) = keys.iter().position(|c| *c == k) {
-                break 'found (START[r] + i as f32 + 0.5, r as f32);
-            }
-        }
-        if let Some(f) = k.strip_prefix('F').and_then(|d| d.parse::<f32>().ok()) {
-            break 'found ((1.0 + f).min(14.5), 0.0); // F1..F12 above the number row
-        }
-        match k.as_str() {
-            "ESC" => (0.5, 0.0),
-            "BACKSPACE" => (14.0, 0.0),
-            "TAB" => (0.75, 1.0),
-            "BACKSLASH" => (14.25, 1.0),
-            "CAPSLOCK" => (0.9, 2.0),
-            "ENTER" => (13.9, 2.0),
-            "LSHIFT" => (1.1, 3.0),
-            "RSHIFT" => (13.6, 3.0),
-            "UP" => (13.5, 3.0),
-            "LCTRL" => (0.6, 4.0),
-            "LMETA" => (1.9, 4.0),
-            "LALT" => (3.2, 4.0),
-            "SPACE" => (7.5, 4.0),
-            "RALT" => (11.2, 4.0),
-            "RMETA" | "RCTRL" => (12.4, 4.0),
-            "LEFT" => (12.8, 4.0),
-            "DOWN" => (13.6, 4.0),
-            "RIGHT" => (14.4, 4.0),
-            "DELETE" | "HOME" | "END" | "PAGEUP" | "PAGEDOWN" | "INSERT" => (14.5, 1.0),
-            _ => (13.0, 2.0),
-        }
+/// Where a key sits on a standard (ANSI) keyboard: [x, y], both 0..1. Keys are
+/// numbered by position, not by letter, so this works for any layout.
+fn key_spot(code: u16) -> [f32; 2] {
+    let c = code as f32;
+    // x in key widths across a 15-unit board; row 0 = numbers, 4 = space bar.
+    let (x, row) = match code {
+        1 => (0.5, 0.0),                    // Esc
+        2..=13 => (c - 0.5, 0.0),           // number row
+        14 => (14.0, 0.0),                  // Backspace
+        15 => (0.75, 1.0),                  // Tab
+        16..=27 => (c - 14.0, 1.0),         // top letter row
+        28 | 96 => (13.9, 2.0),             // Enter
+        29 => (0.6, 4.0),                   // left Ctrl
+        30..=40 => (c - 27.75, 2.0),        // home row
+        41 => (0.5, 0.0),                   // key left of 1
+        42 => (1.1, 3.0),                   // left Shift
+        43 | 86 => (14.25, 1.0),            // backslash
+        44..=53 => (c - 41.25, 3.0),        // bottom letter row
+        54 => (13.6, 3.0),                  // right Shift
+        56 => (3.2, 4.0),                   // left Alt
+        57 => (7.5, 4.0),                   // space bar
+        58 => (0.9, 2.0),                   // Caps Lock
+        59..=68 => (c - 57.0, 0.0),         // F1..F10, above the number row
+        87 | 88 => (c - 75.0, 0.0),         // F11, F12
+        97 | 126 | 127 => (12.4, 4.0),      // right Ctrl, Super, Menu
+        100 => (11.2, 4.0),                 // right Alt
+        102 | 104 | 107 | 109..=111 => (14.5, 1.0), // Home, End, Page, Ins, Del
+        103 => (13.5, 3.0),                 // arrows
+        105 => (12.8, 4.0),
+        108 => (13.6, 4.0),
+        106 => (14.4, 4.0),
+        125 => (1.9, 4.0),                  // left Super
+        _ => (13.0, 2.0),
     };
     [x / 15.0, row / 4.0]
 }
 
-pub fn start(app: AppHandle) -> Arc<Activity> {
-    let activity = Arc::new(Activity::default());
-
-    let status = pick_backend(activity.clone());
-    eprintln!("[input] {} ok={} {}", status.backend, status.ok, status.message);
-    {
-        // Let the frontend show a hint if input could not be captured.
-        let app = app.clone();
-        let status = status.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(1500));
-            let _ = app.emit("input-status", status);
-        });
-    }
-
-    let a = activity.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(16));
-        let snap = Snapshot {
-            left: a.left.swap(0, Ordering::Relaxed),
-            right: a.right.swap(0, Ordering::Relaxed),
-            clicks: a.clicks.swap(0, Ordering::Relaxed),
-            dx: a.dx.swap(0, Ordering::Relaxed),
-            dy: a.dy.swap(0, Ordering::Relaxed),
-            keys: a.keys.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default(),
+pub fn start(app: AppHandle, activity: Arc<Activity>) {
+    // Listen until private mode closes the devices; start again when it ends.
+    let (a, handle) = (activity.clone(), app.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800)); // let the page load first
+        let tell = |ok: bool, message: String| {
+            let _ = handle.emit("input-status", Status { ok, message });
         };
-        if a.paused.load(Ordering::Relaxed) {
-            continue;
-        }
-        if snap.left + snap.right + snap.clicks > 0 || snap.dx != 0 || snap.dy != 0 {
-            let _ = app.emit("input", snap);
+        loop {
+            if a.private() {
+                std::thread::sleep(Duration::from_millis(CHECK_MS as u64));
+            } else if let Err(why) = listen(&a, &|| tell(true, String::new())) {
+                tell(false, why);
+                std::thread::sleep(Duration::from_secs(3));
+            }
         }
     });
 
-    activity
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(16));
+        let s = activity.take();
+        if s.clicks > 0 || !s.keys.is_empty() || s.dx != 0 || s.dy != 0 {
+            let _ = app.emit("input", s);
+        }
+    });
 }
 
+/// Feed `activity` until private mode is on (Ok) or listening fails (Err).
+/// `ready` is called once it works.
 #[cfg(windows)]
-fn pick_backend(activity: Arc<Activity>) -> BackendStatus {
-    rdev_backend::spawn(activity);
-    BackendStatus { backend: "rdev", ok: true, message: "low-level hooks".into() }
+fn listen(activity: &Activity, ready: &dyn Fn()) -> Result<(), String> {
+    windows_backend::listen(activity, ready)
 }
 
 #[cfg(target_os = "linux")]
-fn pick_backend(activity: Arc<Activity>) -> BackendStatus {
-    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-    let forced = std::env::var("PAW_INPUT").ok();
-    let use_evdev = match forced.as_deref() {
+fn listen(activity: &Activity, ready: &dyn Fn()) -> Result<(), String> {
+    let evdev = match std::env::var("PAW_INPUT").ok().as_deref() {
         Some("evdev") => true,
         Some("x11") => false,
-        _ => wayland,
+        _ => std::env::var_os("WAYLAND_DISPLAY").is_some(),
     };
-    if use_evdev {
-        evdev_backend::spawn(activity)
+    if evdev {
+        evdev_backend::listen(activity, ready)
     } else {
-        rdev_backend::spawn(activity);
-        BackendStatus { backend: "rdev-x11", ok: true, message: "XRecord".into() }
+        x11_backend::listen(activity, ready)
     }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn pick_backend(_activity: Arc<Activity>) -> BackendStatus {
-    BackendStatus { backend: "none", ok: false, message: "unsupported platform".into() }
+fn listen(_: &Activity, _: &dyn Fn()) -> Result<(), String> {
+    Err("unsupported platform".into())
+}
+
+/// Wait until one of `fds` has something to read, or the check interval is up.
+#[cfg(target_os = "linux")]
+fn wait(fds: &[std::os::fd::RawFd]) -> Vec<bool> {
+    let mut p: Vec<_> = fds.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+    unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, CHECK_MS) };
+    p.iter().map(|f| f.revents != 0).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_land_where_they_sit() {
+        let units = |c| { let [x, y] = key_spot(c); (x * 15.0, y * 4.0) };
+        let near = |c, x: f32, row: f32| { let u = units(c); assert!((u.0 - x).abs() < 0.01 && u.1 == row, "{c}: {u:?}"); };
+        near(2, 1.5, 0.0);    // 1
+        near(16, 2.0, 1.0);   // Q
+        near(30, 2.25, 2.0);  // A
+        near(36, 8.25, 2.0);  // J
+        near(44, 2.75, 3.0);  // Z
+        near(57, 7.5, 4.0);   // space
+        for c in 0..=800 {
+            let [x, y] = key_spot(c);
+            assert!((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y), "{c}");
+        }
+    }
+
+    #[test]
+    fn private_mode_takes_nothing() {
+        let a = Activity::default();
+        a.key(30);
+        a.set_private(true); // also drops what was waiting
+        a.key(30);
+        a.click();
+        a.moved(5, 5);
+        a.set_private(false);
+        let s = a.take();
+        assert!(s.keys.is_empty() && s.clicks == 0 && s.dx == 0 && s.dy == 0);
+    }
+
+    /// The promise in this file's header, checked on every build.
+    #[test]
+    fn input_code_cannot_record_or_send() {
+        let sources = [
+            include_str!("mod.rs").split("mod tests").next().unwrap(),
+            include_str!("evdev_backend.rs"),
+            include_str!("x11_backend.rs").split("mod tests").next().unwrap(),
+            include_str!("windows_backend.rs").split("mod tests").next().unwrap(),
+        ];
+        for src in sources {
+            for banned in ["File", "fs::write", "OpenOptions", "net::", "UnixStream", "http", "Command", "print!",
+                           "println!", "dbg!", "log::", "ToUnicode", "GetKeyNameText", "GetWindowText", "xkb", "keysym"] {
+                assert!(!src.contains(banned), "input code must not use {banned}");
+            }
+        }
+    }
+
+    /// Needs a display: press a fake key, see it arrive, then check that
+    /// private mode really stops listening. CI runs it on Windows and on Xvfb.
+    #[test]
+    #[ignore]
+    fn hears_then_goes_deaf() {
+        #[cfg(target_os = "linux")]
+        use x11_backend::{listen, tests::press_a_and_move};
+        #[cfg(windows)]
+        use windows_backend::{listen, tests::press_a_and_move};
+
+        let a = Arc::new(Activity::default());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let b = a.clone();
+        let t = std::thread::spawn(move || listen(&b, &|| tx.send(()).unwrap()));
+        rx.recv_timeout(Duration::from_secs(5)).expect("listening");
+        press_a_and_move();
+        std::thread::sleep(Duration::from_millis(500));
+        let s = a.take();
+        assert_eq!(s.keys.first(), Some(&key_spot(30)));
+        assert!(s.dx > 0, "mouse moved right, got {}", s.dx);
+        assert!(s.clicks > 0);
+
+        a.set_private(true);
+        t.join().unwrap().unwrap(); // returned, so the device handles are closed
+        press_a_and_move();
+        a.set_private(false);
+        assert!(a.take().keys.is_empty());
+    }
 }

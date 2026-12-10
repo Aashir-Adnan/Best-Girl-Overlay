@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { loadRig, drawRig, newPaw, type Rig, type Scene as RigScene } from "./rig";
 import { Gaze } from "./gaze";
@@ -13,7 +14,7 @@ const KB_W = 190;              // keyboard width at a 280 px strip
 // frame their prop with the same margin; see tools/props/build_props.py).
 const MOUSE_VS_KB = (260 / (0.085 * 1.12)) / (1100 / ((15 * 0.01905 + 0.022) * 1.12));
 
-interface InputSnap { left: number; right: number; clicks: number; dx: number; dy: number; keys?: [number, number][] }
+interface InputSnap { clicks: number; dx: number; dy: number; keys?: [number, number][] }
 
 const canvas = document.getElementById("stage") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
@@ -34,6 +35,7 @@ let lastMouse = -1e9, lastInput = performance.now();
 // the desktop won't say (some Wayland ones), mouse movement is added up instead.
 let cursor = { x: innerWidth / 2, y: 0 };
 let cursorKnown = false, lastFrame = performance.now();
+let privateMode = false;                     // she sleeps and ignores everything
 let pendingKeys: [number, number][] = [];
 
 // What's on screen: typing, or a scene (idle / wake / start).
@@ -64,7 +66,21 @@ function resize() {
 }
 addEventListener("resize", resize);
 
+function setPrivate(on: boolean) {
+  privateMode = on;
+  const now = performance.now();
+  pendingKeys = [];
+  down.clear();
+  if (on) {
+    if (!(show.kind === "scene" && show.trigger === "idle")) playTrigger("idle", now);
+  } else {
+    lastInput = now;
+    if (show.kind === "scene" && show.trigger === "idle" && !playTrigger("wake", now)) switchTo({ kind: "typing" }, now);
+  }
+}
+
 function onInput(s: InputSnap) {
+  if (privateMode) return;
   const now = performance.now();
   lastInput = now;
   // Back from idle: play a wake scene if there is one, else straight to typing.
@@ -85,7 +101,7 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 function update(now: number) {
   mouseX *= 0.92; mouseY *= 0.92;
-  if (show.kind === "typing" && now - lastInput > IDLE_AFTER_MS) playTrigger("idle", now);
+  if (show.kind === "typing" && (privateMode || now - lastInput > IDLE_AFTER_MS)) playTrigger("idle", now);
   if (show.kind === "scene") {
     const age = (now - show.since) / 1000;
     if (show.trigger === "idle") {
@@ -166,7 +182,8 @@ function drawTyping(now: number, H: number, s: number) {
 
   // Eyes are a head's height above the neck joint.
   const eye = { x: sc.ox + r.neck[0] * sc.scale, y: sc.oy + (r.neck[1] - 120) * sc.scale };
-  gaze.update((cursor.x - eye.x) / s, (cursor.y - eye.y) / s, now, Math.min(0.1, (now - lastFrame) / 1000));
+  const room = (cursor.x < eye.x ? eye.x : innerWidth - eye.x) / s;
+  gaze.update((cursor.x - eye.x) / s, (cursor.y - eye.y) / s, room, now, Math.min(0.1, (now - lastFrame) / 1000));
   lastFrame = now;
 
   const clicked = mouseActive && now < pawL.pressUntil;
@@ -223,13 +240,14 @@ async function main() {
       for (let r = 0; r < 4; r++) { const i = ROWS[r].indexOf(k.toLowerCase()); if (i >= 0) return [(START[r] + i + 0.5) / 15, r / 4]; }
       return [13 / 15, 0.5];
     };
-    addEventListener("keydown", (e) => onInput({ left: 0, right: 0, clicks: 0, dx: 0, dy: 0, keys: [pos(e.key)] }));
+    addEventListener("keydown", (e) => onInput({ clicks: 0, dx: 0, dy: 0, keys: [pos(e.key)] }));
     addEventListener("mousemove", (e) => { cursorKnown = true; cursor = { x: e.clientX, y: e.clientY }; });
-    addEventListener("mousemove", (e) => onInput({ left: 0, right: 0, clicks: 0, dx: e.movementX, dy: e.movementY }));
-    addEventListener("mousedown", () => onInput({ left: 0, right: 0, clicks: 1, dx: 0, dy: 0 }));
+    addEventListener("mousemove", (e) => onInput({ clicks: 0, dx: e.movementX, dy: e.movementY }));
+    addEventListener("mousedown", () => onInput({ clicks: 1, dx: 0, dy: 0 }));
     document.body.style.background = "#556";
     (window as unknown as { paw: object }).paw = {
       idleNow: () => { lastInput = -1e9; },
+      private: setPrivate,
       look: (x: number, y: number) => { cursorKnown = true; cursor = { x, y }; },
     };
     requestAnimationFrame(frame);
@@ -237,12 +255,12 @@ async function main() {
   }
   await listen<InputSnap>("input", (e) => onInput(e.payload));
   await listen<{ x: number; y: number }>("cursor", (e) => { cursorKnown = true; cursor = e.payload; });
-  await listen<{ ok: boolean; backend: string; message: string }>("input-status", (e) => {
-    if (!e.payload.ok) {
-      hint.textContent = `Input not captured (${e.payload.backend}): ${e.payload.message}`;
-      hint.style.display = "block";
-    }
+  await listen<{ ok: boolean; message: string }>("input-status", (e) => {
+    hint.textContent = `She can't see your keyboard and mouse: ${e.payload.message}`;
+    hint.style.display = e.payload.ok ? "none" : "block";
   });
+  await listen<boolean>("private", (e) => setPrivate(e.payload));
+  if (await invoke<boolean>("is_private")) setPrivate(true);
   requestAnimationFrame(frame);
 }
 main();

@@ -1,105 +1,111 @@
-use super::{Activity, BackendStatus};
+//! Wayland: reads /dev/input, which needs the `input` group (docs/INSTALL.md).
+
+use super::{wait, Activity};
 use evdev::{Device, InputEventKind, Key, RelativeAxisType};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::os::fd::AsRawFd;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-fn is_keyboard(d: &Device) -> bool {
-    d.supported_keys()
-        .is_some_and(|k| k.contains(Key::KEY_A) && k.contains(Key::KEY_SPACE))
+const RESCAN: Duration = Duration::from_secs(2);
+
+struct Source {
+    dev: Device,
+    // Touchpads report where the finger is; remember it to get movement.
+    last: [Option<i32>; 2],
 }
 
-fn is_pointer(d: &Device) -> bool {
-    d.supported_relative_axes()
-        .is_some_and(|r| r.contains(RelativeAxisType::REL_X))
-        || d.supported_keys().is_some_and(|k| k.contains(Key::BTN_TOUCH))
+fn useful(d: &Device) -> bool {
+    let keys = d.supported_keys();
+    keys.is_some_and(|k| (k.contains(Key::KEY_A) && k.contains(Key::KEY_SPACE)) || k.contains(Key::BTN_TOUCH))
+        || d.supported_relative_axes().is_some_and(|r| r.contains(RelativeAxisType::REL_X))
 }
 
-/// Reads every keyboard/mouse/touchpad under /dev/input. Requires read access,
-/// i.e. the user is in the `input` group (see docs/INSTALL.md).
-pub fn spawn(activity: Arc<Activity>) -> BackendStatus {
-    let mut opened = 0;
-    let mut denied = 0;
-
-    if let Ok(entries) = std::fs::read_dir("/dev/input") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("event")) {
-                continue;
-            }
-            match Device::open(&path) {
-                Ok(dev) if is_keyboard(&dev) || is_pointer(&dev) => {
-                    opened += 1;
-                    let a = activity.clone();
-                    std::thread::spawn(move || read_loop(dev, a));
+pub fn listen(activity: &Activity, ready: &dyn Fn()) -> Result<(), String> {
+    // None: opened, but not a keyboard or mouse.
+    let mut open: HashMap<PathBuf, Option<Source>> = HashMap::new();
+    let mut scanned: Option<Instant> = None;
+    let mut told = false;
+    while !activity.private() {
+        // Look again now and then, so a keyboard plugged in later works too.
+        if scanned.is_none_or(|t| t.elapsed() > RESCAN) {
+            scanned = Some(Instant::now());
+            let denied = scan(&mut open);
+            if open.values().any(Option::is_some) {
+                if !told {
+                    ready();
+                    told = true;
                 }
-                Ok(_) => {}
-                Err(_) => denied += 1,
-            }
-        }
-    }
-
-    if opened > 0 {
-        BackendStatus { backend: "evdev", ok: true, message: format!("{opened} devices") }
-    } else {
-        BackendStatus {
-            backend: "evdev",
-            ok: false,
-            message: if denied > 0 {
-                "no permission to read /dev/input: add yourself to the `input` group".into()
+            } else if denied {
+                return Err("no permission to read /dev/input: add yourself to the `input` group, then log in again".into());
             } else {
-                "no input devices found".into()
-            },
+                return Err("no keyboard or mouse found".into());
+            }
         }
-    }
-}
-
-fn read_loop(mut dev: Device, activity: Arc<Activity>) {
-    // Touchpads report absolute positions; turn them into deltas.
-    let (mut last_x, mut last_y): (Option<i32>, Option<i32>) = (None, None);
-    loop {
-        let events = match dev.fetch_events() {
-            Ok(ev) => ev.collect::<Vec<_>>(),
-            Err(_) => return, // device unplugged
-        };
-        for ev in events {
-            match ev.kind() {
-                InputEventKind::Key(key) if ev.value() == 1 => {
-                    let name = format!("{key:?}");
-                    if name.starts_with("BTN_TOUCH") || name.starts_with("BTN_TOOL") {
-                        last_x = None;
-                        last_y = None;
-                    } else if name.starts_with("BTN_") {
-                        activity.click();
-                    } else {
-                        activity.key_named(&name);
-                    }
-                }
-                InputEventKind::RelAxis(RelativeAxisType::REL_X) => {
-                    activity.mouse_delta(ev.value() as i64, 0)
-                }
-                InputEventKind::RelAxis(RelativeAxisType::REL_Y) => {
-                    activity.mouse_delta(0, ev.value() as i64)
-                }
-                InputEventKind::AbsAxis(axis) => {
-                    let v = ev.value();
-                    match axis.0 {
-                        0x00 | 0x35 => {
-                            // ABS_X / ABS_MT_POSITION_X
-                            if let Some(l) = last_x {
-                                activity.mouse_delta(((v - l) / 4) as i64, 0);
-                            }
-                            last_x = Some(v);
-                        }
-                        0x01 | 0x36 => {
-                            if let Some(l) = last_y {
-                                activity.mouse_delta(0, ((v - l) / 4) as i64);
-                            }
-                            last_y = Some(v);
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
+        let live: Vec<PathBuf> = open.iter().filter(|(_, s)| s.is_some()).map(|(p, _)| p.clone()).collect();
+        let fds: Vec<_> = live.iter().map(|p| open[p].as_ref().unwrap().dev.as_raw_fd()).collect();
+        for (path, _) in live.iter().zip(wait(&fds)).filter(|(_, r)| *r) {
+            let Some(Some(src)) = open.get_mut(path) else { continue };
+            if !read(src, activity) {
+                open.remove(path); // unplugged
             }
         }
     }
+    Ok(()) // dropping `open` closes every device
+}
+
+/// Open devices we haven't seen; true if some were refused.
+fn scan(open: &mut HashMap<PathBuf, Option<Source>>) -> bool {
+    let mut denied = false;
+    let Ok(entries) = std::fs::read_dir("/dev/input") else { return false };
+    let paths: Vec<_> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
+        .map(|e| e.path())
+        .collect();
+    open.retain(|p, _| paths.contains(p));
+    for path in paths {
+        if open.contains_key(&path) {
+            continue;
+        }
+        match Device::open(&path) {
+            Ok(dev) => {
+                let src = useful(&dev).then_some(Source { dev, last: [None; 2] });
+                open.insert(path, src);
+            }
+            Err(_) => denied = true,
+        }
+    }
+    denied
+}
+
+/// Pass on what's waiting; false if the device is gone.
+fn read(src: &mut Source, activity: &Activity) -> bool {
+    let Ok(events) = src.dev.fetch_events() else { return false };
+    for ev in events {
+        match ev.kind() {
+            InputEventKind::Key(key) if ev.value() == 1 => match key.code() {
+                0x110..=0x117 => activity.click(), // mouse buttons
+                0x140..=0x14f => src.last = [None; 2], // finger down: start afresh
+                0x100..=0x15f => {}                // other buttons (gamepads, pens)
+                code => activity.key(code),
+            },
+            InputEventKind::RelAxis(RelativeAxisType::REL_X) => activity.moved(ev.value() as i64, 0),
+            InputEventKind::RelAxis(RelativeAxisType::REL_Y) => activity.moved(0, ev.value() as i64),
+            InputEventKind::AbsAxis(axis) => {
+                let i = match axis.0 {
+                    0x00 => 0,
+                    0x01 => 1,
+                    _ => continue,
+                };
+                let v = ev.value();
+                if let Some(l) = src.last[i].replace(v) {
+                    let d = ((v - l) / 4) as i64;
+                    if i == 0 { activity.moved(d, 0) } else { activity.moved(0, d) }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
 }

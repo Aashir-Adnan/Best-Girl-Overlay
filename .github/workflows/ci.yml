@@ -17,7 +17,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxtst-dev libxi-dev libx11-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
@@ -26,3 +26,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      # Press real (fake) keys: it must hear them, and hear nothing in private mode.
+      - name: Input and private mode, X11
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb
+          PAW_INPUT=x11 xvfb-run -a cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
+      - name: Input and private mode, Windows
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml -- --ignored

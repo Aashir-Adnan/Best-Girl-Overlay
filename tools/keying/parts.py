@@ -3,7 +3,7 @@
     uv run parts.py            # writes public/dog/rig/ (parts + rig.json)
 
 Torso: img10 (sitting in the alley, whole body), colour-corrected toward
-img24's sunlit fur. Heads: six photos, one per direction she looks. Forelegs: img24's right
+img24's sunlit fur. Heads: five photos, one per direction she looks. Forelegs: img24's right
 foreleg, complete to the nails, mirrored for the other side so both paws face
 the same way. All are soft-edged cut-outs in footage/parts/ (softcut.py).
 """
@@ -48,9 +48,6 @@ HEADS = {
     "side-up": dict(src="04", scale=0.31, joint=(380, 600), yaw=-55, pitch=28, fade=24, flip=True,
                     keep=[(-30, -30), (790, -30), (790, 540), (580, 540), (530, 585), (450, 625), (380, 635),
                           (300, 620), (230, 560), (150, 400)]),
-    "up": dict(src="24", scale=0.35, joint=(395, 480), yaw=-34, pitch=58, fade=26,
-               keep=[(-30, -30), (560, -30), (560, 250), (590, 390), (520, 500), (420, 560), (320, 575), (235, 520),
-                     (130, 400), (-30, 200)]),
 }
 HEAD_CONTRAST, HEAD_BLUR = 0.84, 0.66    # the alley photo is soft; match it
 # Forelegs: img24's right foreleg (complete paw, nails and all), used for both

@@ -17,3 +17,6 @@ hl.window_rule({
     size             = { "monitor_w", "280" },
     move             = { "0", "monitor_h-window_h" },
 })
+
+-- Private mode on/off: she sleeps and stops listening to keyboard and mouse.
+hl.bind("CTRL + ALT + P", hl.dsp.exec_cmd("paw-overlay --private"))

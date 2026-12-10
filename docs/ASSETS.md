@@ -94,8 +94,7 @@ Looks to one side are mirrored for the other.
 | down | img12 |
 | side | img14 |
 | side and down | img15 |
-| side and up | img04 |
-| up | img24 |
+| side and up, and straight up | img04 |
 
 To add or swap one, edit `HEADS` in `parts.py` (photo, scale, neck point,
 outline, yaw and pitch) and run `uv run parts.py`.
