@@ -74,7 +74,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::input::{paw_for_key, Paw};
+    use super::input::{key_position, paw_for_key, Paw};
 
     #[test]
     fn key_sides() {
@@ -86,5 +86,20 @@ mod tests {
         assert_eq!(paw_for_key("KEY_ENTER"), Paw::Right);
         assert_eq!(paw_for_key("Space"), Paw::Both);
         assert_eq!(paw_for_key("KEY_SPACE"), Paw::Both);
+    }
+
+    #[test]
+    fn key_positions_agree_across_backends() {
+        for (rdev, evdev) in [("KeyQ", "KEY_Q"), ("Num5", "KEY_5"), ("Return", "KEY_ENTER"),
+                              ("ShiftLeft", "KEY_LEFTSHIFT"), ("SemiColon", "KEY_SEMICOLON"),
+                              ("BackQuote", "KEY_GRAVE"), ("Space", "KEY_SPACE"), ("F5", "KEY_F5")] {
+            assert_eq!(key_position(rdev), key_position(evdev), "{rdev} vs {evdev}");
+        }
+        let q = key_position("KEY_Q");
+        let p = key_position("KEY_P");
+        let z = key_position("KEY_Z");
+        assert!(q[0] < p[0], "Q left of P");
+        assert!(z[1] > q[1], "Z row below Q row");
+        assert_eq!(key_position("KEY_SPACE"), [0.5, 1.0]);
     }
 }

@@ -1,4 +1,4 @@
-use super::{paw_for_key, Activity, BackendStatus};
+use super::{Activity, BackendStatus};
 use evdev::{Device, InputEventKind, Key, RelativeAxisType};
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ fn read_loop(mut dev: Device, activity: Arc<Activity>) {
                     } else if name.starts_with("BTN_") {
                         activity.click();
                     } else {
-                        activity.key(paw_for_key(&name));
+                        activity.key_named(&name);
                     }
                 }
                 InputEventKind::RelAxis(RelativeAxisType::REL_X) => {

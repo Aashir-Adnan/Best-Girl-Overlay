@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { loadAll, drawFrame, frameAt, widthFor, dockedSide, type Anim, type AnimName } from "./sprites";
+import { loadRig, drawRig, restPaw, newPaw, type Rig, type Scene } from "./rig";
 
 const IDLE_AFTER_MS = 8_000;   // no input for this long -> idle behaviour
 const PAW_DOWN_MS = 110;       // how long a paw stays down per key press
@@ -7,13 +8,17 @@ const WALK_SPEED = 90;         // px/s at 1x scale
 
 type Mode = "typing" | "walking" | "sleeping";
 
-interface InputSnap { left: number; right: number; clicks: number; dx: number; dy: number }
+interface InputSnap { left: number; right: number; clicks: number; dx: number; dy: number; keys?: [number, number][] }
 
 const canvas = document.getElementById("stage") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 const hint = document.getElementById("hint")!;
 
 let anims: Partial<Record<AnimName, Anim>> = {};
+let rig: Rig | null = null;
+const pawL = newPaw(), pawR = newPaw();
+let litKey: { x: number; y: number; until: number } | null = null;
+let headTilt = 0, headBob = 0;
 let mode: Mode = "typing";
 let lastInput = performance.now();
 let leftDownUntil = 0;
@@ -43,6 +48,19 @@ function onInput(s: InputSnap) {
   }
   if (s.clicks) rightDownUntil = now + PAW_DOWN_MS;
   if (s.clicks || s.dx || s.dy) lastMouse = now;
+  for (const [kx, ky] of s.keys ?? []) {
+    // Nearer paw reaches for the key; space bar gets both.
+    const space = ky > 0.9 && kx > 0.3 && kx < 0.7;
+    const paws = space ? [pawL, pawR] : [kx < 0.5 ? pawL : pawR];
+    for (const p of paws) {
+      p.target = { x: space ? (p === pawL ? kx - 0.08 : kx + 0.08) : kx, y: ky };
+      p.pressUntil = now + PAW_DOWN_MS;
+      p.lastActive = now;
+    }
+    litKey = { x: kx, y: ky, until: now + 140 };
+    headBob = 2.5;
+  }
+  if (s.clicks) { pawR.pressUntil = now + PAW_DOWN_MS; }
   mouseX = clamp(mouseX + s.dx / 400, -1, 1);
   mouseY = clamp(mouseY + s.dy / 400, -1, 1);
 }
@@ -78,7 +96,9 @@ function render(now: number) {
     const left = now < leftDownUntil, right = now < rightDownUntil;
     const rest = anims["pose-rest"], paw = anims.paw;
     const sit = anims.sit, pl = anims["paw-left"], pr = anims["paw-right"];
-    if (rest && paw) {
+    if (rig) {
+      drawRigTyping(rig, now, H, scale);
+    } else if (rest && paw) {
       drawPhotoTyping(rest, paw, now, H, scale, left, right);
     } else if (rest) {
       drawDesk(deskX(), H, scale);
@@ -114,6 +134,77 @@ function render(now: number) {
       placeholderDog(x, H, scale, mode, t, walkDir);
     }
   }
+}
+
+// --- Rig scene: her full-body photo split into parts, keyboard at her feet ---
+const KB_W = 300, KB_H = 66, KB_PAD = 6;     // keyboard size at 1x (strip 280 px)
+const PAW_HOLD_MS = 450;                       // paw stays on a key this long, then returns
+
+function drawKeyboard(x: number, y: number, w: number, h: number, s: number, now: number) {
+  ctx.fillStyle = "#1f1f26";
+  roundRect(x, y, w, h, 9 * s);
+  const pad = KB_PAD * s, uw = (w - 2 * pad) / 15, rh = (h - 2 * pad) / 5;
+  const lit = litKey && now < litKey.until ? litKey : null;
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 15; c++) {
+      let kw = 1;
+      if (r === 4 && c >= 4 && c <= 10) { if (c > 4) continue; kw = 7; }   // space bar
+      const kx = x + pad + c * uw, ky = y + pad + r * rh;
+      const hit = lit && lit.x * 15 >= c && lit.x * 15 < c + kw && Math.min(4, Math.round(lit.y * 4)) === r;
+      ctx.fillStyle = hit ? "#9a9ab0" : "#383843";
+      roundRect(kx + 1 * s, ky + 1 * s, uw * kw - 2 * s, rh - 2 * s, 2 * s);
+    }
+  }
+}
+
+function drawRigTyping(r: Rig, now: number, H: number, s: number) {
+  const kbW = KB_W * s, kbH = KB_H * s;
+  const kbX = innerWidth - kbW - 110 * s, kbY = H - kbH - 4 * s;
+  const pad = KB_PAD * s;
+  const keyPt = (k: { x: number; y: number }) => ({
+    x: kbX + pad + k.x * (kbW - 2 * pad),
+    y: kbY + pad + (k.y * 4 + 0.5) * ((kbH - 2 * pad) / 5),
+  });
+
+  // Scale her so her paws rest on the top row and her ears clear the top.
+  const pawY = r.parts.leg_l.paw![1];
+  const sc: Scene = { rig: r, scale: 1, ox: 0, oy: 0, headTilt, headBob };
+  sc.scale = (kbY + pad - 4 * s) / pawY;
+  const midX = (r.parts.leg_l.pivot![0] + r.parts.leg_r.pivot![0]) / 2;
+  sc.ox = kbX + kbW / 2 - midX * sc.scale;
+  sc.oy = 4 * s;
+
+  drawKeyboard(kbX, kbY, kbW, kbH, s, now);
+
+  // Mouse to the right of the keyboard.
+  const mouseActive = now - lastMouse < 700;
+  const mw = 34 * s, mh = 48 * s;
+  const mx = kbX + kbW + 26 * s + mouseX * 12 * s, my = H - mh - 6 * s + mouseY * 5 * s;
+  ctx.fillStyle = "#1f1f26";
+  roundRect(mx, my, mw, mh, 15 * s);
+  ctx.fillStyle = "#383843";
+  ctx.fillRect(mx + mw / 2 - 0.75 * s, my + 4 * s, 1.5 * s, 15 * s);
+
+  // Targets: the key each paw went for, the mouse, or rest.
+  const aim = (p: typeof pawL, side: "leg_l" | "leg_r") => {
+    if (side === "leg_r" && mouseActive && now - p.lastActive > 120) return { x: mx + mw / 2, y: my + mh * 0.45 };
+    if (p.target && now - p.lastActive < PAW_HOLD_MS) return keyPt(p.target);
+    return restPaw(sc, side);
+  };
+  for (const [p, side] of [[pawL, "leg_l"], [pawR, "leg_r"]] as const) {
+    const t = aim(p, side);
+    if (!p.pos) p.pos = { ...t };
+    const k = now < p.pressUntil ? 0.55 : 0.25;          // snap out fast, drift back slower
+    p.pos.x += (t.x - p.pos.x) * k;
+    p.pos.y += (t.y - p.pos.y) * k;
+  }
+  // Head leans toward whichever paw moved last, and recovers from the bob.
+  const want = now - Math.max(pawL.lastActive, pawR.lastActive) < 600
+    ? (pawL.lastActive > pawR.lastActive ? -0.05 : 0.05) : 0;
+  headTilt += (want - headTilt) * 0.12;
+  headBob *= 0.85;
+
+  drawRig(ctx, sc, pawL.pos!, pawR.pos!, now < pawL.pressUntil ? 2.5 * s : 0, now < pawR.pressUntil ? 2.5 * s : 0);
 }
 
 // Her real photo sitting behind the keyboard, with her real paw (one foreleg
@@ -206,15 +297,21 @@ function frame(now: number) {
 
 async function main() {
   resize();
-  anims = await loadAll();
+  [anims, rig] = await Promise.all([loadAll(), loadRig()]);
   if (!("__TAURI_INTERNALS__" in window)) {
     // Plain browser (npm run dev, open localhost:1420): drive her with this
     // page's own keys and mouse so sprites can be checked without the app.
     const LEFT = new Set("`12345qwertasdfgzxcvb".split("").concat(["Tab", "CapsLock", "Shift", "Control", "Alt", "Escape"]));
+    const ROWS = ["1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"], START = [1, 1.5, 1.75, 2.25];
+    const pos = (k: string): [number, number] => {
+      if (k === " ") return [0.5, 1];
+      for (let r = 0; r < 4; r++) { const i = ROWS[r].indexOf(k.toLowerCase()); if (i >= 0) return [(START[r] + i + 0.5) / 15, r / 4]; }
+      return [13 / 15, 0.5];
+    };
     addEventListener("keydown", (e) => {
       const space = e.key === " ";
       const left = space || LEFT.has(e.key.length === 1 ? e.key.toLowerCase() : e.key);
-      onInput({ left: left ? 1 : 0, right: space || !left ? 1 : 0, clicks: 0, dx: 0, dy: 0 });
+      onInput({ left: left ? 1 : 0, right: space || !left ? 1 : 0, clicks: 0, dx: 0, dy: 0, keys: [pos(e.key)] });
     });
     addEventListener("mousemove", (e) => onInput({ left: 0, right: 0, clicks: 0, dx: e.movementX, dy: e.movementY }));
     addEventListener("mousedown", () => onInput({ left: 0, right: 0, clicks: 1, dx: 0, dy: 0 }));
