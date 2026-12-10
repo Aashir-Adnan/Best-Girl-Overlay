@@ -1,24 +1,35 @@
-# Her footage
+# Her photos and footage
 
-The overlay needs five animations in `public/dog/`. Each is a sprite sheet with
-a transparent background, made by `tools/keying/key.py`.
+Everything she does on screen is cut from real photos and video of her: no
+drawn paws, no cartoon rig. `tools/keying/key.py` removes the background and
+writes a sprite sheet to `public/dog/<name>/`.
 
-| Animation | What to film | Frames |
+| Name | What to shoot | Source |
 | --- | --- | --- |
-| `sleep` | Her asleep, camera still, 3 to 6 s. One breath in and out loops well. | 24 to 72 |
-| `walk` | Her walking **side-on** past a still camera, ideally on a plain floor. Trim to one full stride (about 1 s). | 8 to 16 |
-| `sit` | Her sitting facing the camera, front paws down, as if at a desk. | 1 to 24 (blinks, ear twitches) |
-| `paw-left` | Frame 0: left paw raised. Frame 1: left paw down. | 2 |
-| `paw-right` | Same for the right paw. | 2 |
+| `pose-rest` | Her sitting at (or behind) a keyboard, facing the camera, front paws resting on it | 1 photo |
+| `pose-left` | Same spot, her **left** front paw lifted or pressing | 1 photo |
+| `pose-right` | Same spot, her **right** front paw lifted or pressing | 1 photo |
+| `pose-both` | Optional: both paws up (used for the space bar) | 1 photo |
+| `sleep` | Her asleep, camera still, 3 to 6 s. One breath in and out loops well | video, or a few photos |
+| `walk` | Her walking **side-on** past a still camera, one full stride (about 1 s) | video |
 
-`sleep` and `walk` come straight from your videos. The typing pose (`sit`,
-`paw-*`) won't be in a sleeping or walking clip, so it needs either:
+How typing works: on each key press the overlay swaps to the photo for that
+side (left half of the keyboard: left paw; right half: right paw) for a split
+second, then back to `pose-rest`. Moving the mouse leans her slightly, and
+clicking shows the right-paw photo. Only `pose-rest` is required; any missing
+pose falls back to it.
 
-1. **Photos** of her sitting facing the camera, and a couple with a paw lifted
-   (treats help). Then split paws from body in an image editor (GIMP/Krita):
-   body layer without front paws, plus each paw up/down. Or
-2. **Illustrated paws** drawn to match her coat, over a photo of her sitting.
-   This is how Bongo Cat style overlays usually do it, and it is easier to make look right.
+### Getting the pose photos
+
+- Use burst mode with a treat held just above the keyboard: she'll lift a paw,
+  and the burst catches the moment. Pick the best frame per paw.
+- Keep the phone in the **same place** for all pose photos (lean it on
+  something) so she's the same size and angle in each. The script lines them
+  up, but a moved camera still shows as a jump.
+- A real keyboard in the photo is fine. Keying keeps only her, and the overlay
+  draws its own keyboard under her paws.
+- If she won't hold the pose, film her pawing at the keyboard and run the
+  clip with `--start/--end` to pick frames out of it.
 
 ## Filming tips
 
@@ -33,9 +44,16 @@ a transparent background, made by `tools/keying/key.py`.
 
 ```bash
 cd tools/keying
-uv run key.py VIDEO --name sleep --start 2 --end 6 --smooth
-uv run key.py VIDEO --name walk --start 10.4 --end 11.6 --facing left
+uv run key.py ~/Pictures/rest.jpg  --name pose-rest
+uv run key.py ~/Pictures/left.jpg  --name pose-left
+uv run key.py ~/Pictures/right.jpg --name pose-right
+uv run key.py ~/Videos/sleep.mp4   --name sleep --start 2 --end 6 --smooth
+uv run key.py ~/Videos/walk.mp4    --name walk --start 10.4 --end 11.6 --facing left
 ```
+
+- Photos are rotated per their EXIF data and each one is cropped to her own
+  outline (`--align each`). Several photos in one call become frames of one
+  animation, in the order given.
 
 - The first run downloads the BiRefNet model (about 1 GB). Add
   `--model birefnet-general-lite` for a faster, smaller one.
@@ -45,3 +63,5 @@ uv run key.py VIDEO --name walk --start 10.4 --end 11.6 --facing left
 - `walk` follows her across the frame automatically (`--track`); the app then
   moves her across the screen and mirrors her when she turns around.
 - The source videos are git-ignored; only the sprite sheets get committed.
+- To check sprites without the app, run `npm run dev` and open
+  http://localhost:1420. In a plain browser the page's own keys and mouse drive her.

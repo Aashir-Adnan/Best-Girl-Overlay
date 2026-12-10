@@ -48,7 +48,7 @@ function onInput(s: InputSnap) {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 // The typing desk sits near the right edge; she walks back and forth when idle.
-const deskX = () => innerWidth - 420;
+const deskX = () => innerWidth - 420 * (innerHeight / 280);
 
 function update(now: number, dt: number) {
   mouseX *= 0.92; mouseY *= 0.92;     // drift back to centre
@@ -75,8 +75,19 @@ function render(now: number) {
   if (mode === "typing") {
     drawDesk(deskX(), H, scale);
     const left = now < leftDownUntil, right = now < rightDownUntil;
+    const rest = anims["pose-rest"];
     const sit = anims.sit, pl = anims["paw-left"], pr = anims["paw-right"];
-    if (sit && pl && pr) {
+    if (rest) {
+      // Realistic: show the photo that matches the paws, leaning slightly with the mouse.
+      const pose =
+        left && right ? anims["pose-both"] ?? anims["pose-left"] ?? rest
+        : left ? anims["pose-left"] ?? rest
+        : right ? anims["pose-right"] ?? rest
+        : rest;
+      const h = 250 * scale;
+      drawFrame(ctx, pose, Math.floor(t * pose.manifest.fps), deskX() + 40 * scale + mouseX * 8 * scale,
+        H - 8 * scale + mouseY * 3 * scale, h);
+    } else if (sit && pl && pr) {
       const x = deskX() + 60 * scale, h = 230 * scale;
       drawFrame(ctx, sit, Math.floor(t * sit.manifest.fps), x, H - 20 * scale, h);
       drawFrame(ctx, pl, left ? 1 : 0, x, H - 20 * scale, h);
@@ -145,6 +156,21 @@ function frame(now: number) {
 async function main() {
   resize();
   anims = await loadAll();
+  if (!("__TAURI_INTERNALS__" in window)) {
+    // Plain browser (npm run dev, open localhost:1420): drive her with this
+    // page's own keys and mouse so sprites can be checked without the app.
+    const LEFT = new Set("`12345qwertasdfgzxcvb".split("").concat(["Tab", "CapsLock", "Shift", "Control", "Alt", "Escape"]));
+    addEventListener("keydown", (e) => {
+      const space = e.key === " ";
+      const left = space || LEFT.has(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+      onInput({ left: left ? 1 : 0, right: space || !left ? 1 : 0, clicks: 0, dx: 0, dy: 0 });
+    });
+    addEventListener("mousemove", (e) => onInput({ left: 0, right: 0, clicks: 0, dx: e.movementX, dy: e.movementY }));
+    addEventListener("mousedown", () => onInput({ left: 0, right: 0, clicks: 1, dx: 0, dy: 0 }));
+    document.body.style.background = "#556";
+    requestAnimationFrame(frame);
+    return;
+  }
   await listen<InputSnap>("input", (e) => onInput(e.payload));
   await listen<{ ok: boolean; backend: string; message: string }>("input-status", (e) => {
     if (!e.payload.ok) {

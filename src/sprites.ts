@@ -21,7 +21,13 @@ export interface Anim {
 export const ANIMS = [
   "sleep",       // idle loop, curled up
   "walk",        // walk cycle, in place (we translate it across the screen)
-  "sit",         // body sitting behind the keyboard
+  // Typing, realistic: whole photos of her, swapped by which paw is pressing.
+  "pose-rest",   // sitting at the keyboard, paws resting
+  "pose-left",   // left paw pressing / lifted
+  "pose-right",  // right paw pressing / lifted
+  "pose-both",   // optional: both paws (space bar); falls back to left/right
+  // Typing, layered alternative (bongo-cat style, needs paws cut out separately).
+  "sit",         // body without front paws
   "paw-left",    // 2 frames: up, down
   "paw-right",   // 2 frames: up, down
 ] as const;

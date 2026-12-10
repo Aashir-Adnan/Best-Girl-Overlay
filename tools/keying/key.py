@@ -2,6 +2,8 @@
 
     uv run key.py ~/Videos/sleep.mp4 --name sleep --start 2 --end 6
     uv run key.py ~/Videos/walk.mp4  --name walk  --start 10.4 --end 11.6 --facing left
+    uv run key.py ~/Pictures/sit-rest.jpg --name pose-rest      # photos work too
+    uv run key.py a.jpg b.jpg c.jpg --name sleep --fps 2        # several photos = frames
 
 Writes public/dog/<name>/{sheet.png,manifest.json,preview.webp} and keeps the
 raw cut-out frames in tools/keying/work/<name>/ so you can hand-fix any frame
@@ -37,6 +39,29 @@ def extract_frames(video: Path, dest: Path, fps: float, start: float | None, end
     cmd += ["-i", str(video), "-vf", f"fps={fps}", str(dest / "f_%04d.png")]
     subprocess.run(cmd, check=True)
     return sorted(dest.glob("f_*.png"))
+
+
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".bmp", ".tif", ".tiff"}
+
+
+def is_image(p: Path) -> bool:
+    return p.suffix.lower() in IMAGE_EXTS
+
+
+def import_photos(photos: list[Path], dest: Path, max_side: int = 1600) -> list[Path]:
+    """Photos become frames in the order given. Phone photos are rotated per EXIF
+    and shrunk so matting stays fast."""
+    from PIL import ImageOps
+
+    dest.mkdir(parents=True, exist_ok=True)
+    out = []
+    for i, p in enumerate(photos):
+        img = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
+        img.thumbnail((max_side, max_side), Image.LANCZOS)
+        f = dest / f"f_{i + 1:04d}.png"
+        img.save(f)
+        out.append(f)
+    return out
 
 
 def largest_component(alpha: np.ndarray) -> np.ndarray:
@@ -84,10 +109,16 @@ def save_cutouts(rgba: list[np.ndarray], dest: Path) -> None:
         Image.fromarray(f, "RGBA").save(dest / f"c_{i:04d}.png")
 
 
-def pack(cutout_dir: Path, name: str, height: int, fps: float, facing: str, track: bool, pad: int = 8) -> Path:
+def pack(cutout_dir: Path, name: str, height: int, fps: float, facing: str, align: str, pad: int = 8) -> Path:
+    """align: union = one crop for all frames (still camera, she stays put)
+              track = follow her sideways (she walks across the camera frame)
+              each  = crop every frame to her own outline (separate photos)"""
     frames = [np.array(Image.open(p).convert("RGBA")) for p in sorted(cutout_dir.glob("c_*.png"))]
     if not frames:
         sys.exit(f"no cut-out frames in {cutout_dir}")
+
+    if align == "each":
+        return pack_each(frames, name, height, fps, facing, pad)
 
     # One crop box for all frames so she doesn't jitter between frames.
     ys, xs = np.nonzero(np.max(np.stack([f[..., 3] for f in frames]), axis=0) > 16)
@@ -103,7 +134,7 @@ def pack(cutout_dir: Path, name: str, height: int, fps: float, facing: str, trac
     for f in frames:
         fx = np.nonzero(f[..., 3].max(axis=0) > 16)[0]
         boxes.append((fx.min(), fx.max()) if len(fx) else (x0, x1))
-    if track:
+    if align == "track":
         half = max(b - a for a, b in boxes) // 2 + pad
         crops = []
         for a, b in boxes:
@@ -129,10 +160,43 @@ def pack(cutout_dir: Path, name: str, height: int, fps: float, facing: str, trac
         bg.alpha_composite(tile)
         previews.append(bg.convert("RGB"))
 
+    return write_sheet(sheet, previews, name, fw, fh, len(frames), cols, fps, facing)
+
+
+def pack_each(frames: list[np.ndarray], name: str, height: int, fps: float, facing: str, pad: int) -> Path:
+    """Each photo framed differently: crop each to her outline, scale to the same
+    height, stand her on the bottom edge, centred."""
+    tiles = []
+    for f in frames:
+        ys, xs = np.nonzero(f[..., 3] > 16)
+        if len(xs) == 0:
+            sys.exit("matting found nothing in one of the photos")
+        x0, x1 = max(0, xs.min() - pad), min(f.shape[1], xs.max() + pad)
+        y0, y1 = max(0, ys.min() - pad), ys.max() + 1
+        crop = Image.fromarray(f[y0:y1, x0:x1], "RGBA")
+        w = max(1, round(crop.width * height / crop.height))
+        tiles.append(crop.resize((w, height), Image.LANCZOS))
+    fw, fh = max(t.width for t in tiles), height
+    cols = max(1, min(len(tiles), 4096 // fw))
+    rows = math.ceil(len(tiles) / cols)
+    sheet = Image.new("RGBA", (cols * fw, rows * fh), (0, 0, 0, 0))
+    previews = []
+    for i, t in enumerate(tiles):
+        cell = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+        cell.paste(t, ((fw - t.width) // 2, 0))
+        sheet.paste(cell, ((i % cols) * fw, (i // cols) * fh))
+        bg = checkerboard(fw, fh)
+        bg.alpha_composite(cell)
+        previews.append(bg.convert("RGB"))
+    return write_sheet(sheet, previews, name, fw, fh, len(tiles), cols, fps, facing)
+
+
+def write_sheet(sheet: Image.Image, previews: list[Image.Image], name: str, fw: int, fh: int,
+                frames: int, cols: int, fps: float, facing: str) -> Path:
     out = OUT_ROOT / name
     out.mkdir(parents=True, exist_ok=True)
     sheet.save(out / "sheet.png", optimize=True)
-    manifest = {"frameWidth": fw, "frameHeight": fh, "frames": len(frames), "columns": cols,
+    manifest = {"frameWidth": fw, "frameHeight": fh, "frames": frames, "columns": cols,
                 "fps": fps, "facing": facing}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     previews[0].save(out / "preview.webp", save_all=True, append_images=previews[1:],
@@ -148,8 +212,9 @@ def checkerboard(w: int, h: int, cell: int = 12) -> Image.Image:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("video", type=Path, nargs="?", help="source clip (omit with --repack)")
-    ap.add_argument("--name", required=True, help="animation name: sleep, walk, sit, paw-left, paw-right")
+    ap.add_argument("inputs", type=Path, nargs="*", help="one video, or one or more photos (omit with --repack)")
+    ap.add_argument("--name", required=True,
+                    help="sleep, walk, pose-rest, pose-left, pose-right, pose-both (or sit, paw-left, paw-right)")
     ap.add_argument("--start", type=float, help="clip start, seconds")
     ap.add_argument("--end", type=float, help="clip end, seconds (pick one clean loop)")
     ap.add_argument("--fps", type=float, default=12, help="sprite frame rate (default 12)")
@@ -158,24 +223,36 @@ def main() -> None:
                     help="rembg model: birefnet-general (best), birefnet-general-lite, isnet-general-use, u2netp (tiny, for tests)")
     ap.add_argument("--smooth", action="store_true", help="temporal median on the matte (good for sleeping)")
     ap.add_argument("--facing", choices=["left", "right"], default="right", help="which way she faces in the clip")
-    ap.add_argument("--track", action=argparse.BooleanOptionalAction, default=None,
-                    help="follow her across the frame (default: on for walk, off otherwise)")
+    ap.add_argument("--align", choices=["union", "track", "each"],
+                    help="cropping: union (still camera), track (walk clips), each (separate photos). Default picks for you")
     ap.add_argument("--repack", action="store_true", help="re-pack existing work/<name>/cutout frames (after hand edits)")
     args = ap.parse_args()
 
     work = WORK_ROOT / args.name
     cutouts = work / "cutout"
     if not args.repack:
-        if not args.video or not args.video.exists():
-            ap.error("video file not found")
+        if not args.inputs:
+            ap.error("give a video or photos")
+        missing = [p for p in args.inputs if not p.exists()]
+        if missing:
+            ap.error(f"not found: {', '.join(map(str, missing))}")
+        photos = all(is_image(p) for p in args.inputs)
+        if not photos and len(args.inputs) > 1:
+            ap.error("give one video, or only photos")
         raw = work / "raw"
         if raw.exists():
             shutil.rmtree(raw)
-        frames = extract_frames(args.video, raw, args.fps, args.start, args.end)
-        print(f"  {len(frames)} frames from {args.video.name}")
+        if photos:
+            frames = import_photos(args.inputs, raw)
+            print(f"  {len(frames)} photo(s)")
+        else:
+            frames = extract_frames(args.inputs[0], raw, args.fps, args.start, args.end)
+            print(f"  {len(frames)} frames from {args.inputs[0].name}")
+        (work / "source").write_text("photos" if photos else "video")
         save_cutouts(matte(frames, args.model, args.smooth), cutouts)
-    track = args.track if args.track is not None else args.name == "walk"
-    out = pack(cutouts, args.name, args.height, args.fps, args.facing, track)
+    source = (work / "source").read_text() if (work / "source").exists() else "video"
+    align = args.align or ("each" if source == "photos" else "track" if args.name == "walk" else "union")
+    out = pack(cutouts, args.name, args.height, args.fps, args.facing, align)
     print(f"  wrote {out.relative_to(ROOT)}  (check preview.webp)")
 
 

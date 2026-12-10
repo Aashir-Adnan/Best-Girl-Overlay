@@ -10,3 +10,4 @@ tools/keying/.venv/
 *.mkv
 *.webm
 .DS_Store
+__pycache__/

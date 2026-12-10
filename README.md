@@ -12,7 +12,7 @@ Runs on **Windows** and **Linux** (X11 and Wayland).
 | --- | --- |
 | Overlay window (transparent, always on top, click-through, tray menu) | written |
 | Global input: Windows hooks, X11 XRecord, Wayland evdev | written, compiled in CI |
-| Renderer: typing / walking / sleeping state machine | working with placeholder art |
+| Renderer: typing (photo poses) / walking / sleeping | working with placeholder art |
 | Keying pipeline (video to transparent sprite sheet) | working, waiting on her footage |
 | Installers (Windows .exe/.msi, Linux AppImage/.deb/.rpm) | release workflow on tag |
 
@@ -21,7 +21,7 @@ Runs on **Windows** and **Linux** (X11 and Wayland).
 ```
 src/                 canvas renderer + state machine (TypeScript)
 src-tauri/src/input  global keyboard/mouse capture (Rust)
-public/dog/<anim>/   her sprite sheets: sleep, walk, sit, paw-left, paw-right
+public/dog/<anim>/   her sprite sheets: pose-rest/left/right, sleep, walk
 tools/keying/        cut her out of a video into a sprite sheet
 packaging/linux/     Hyprland window rule
 docs/                research, footage guide, install notes
@@ -42,6 +42,8 @@ See [docs/ASSETS.md](docs/ASSETS.md). In short:
 
 ```bash
 cd tools/keying
+uv run key.py ~/Pictures/rest.jpg --name pose-rest
+uv run key.py ~/Pictures/left.jpg --name pose-left
 uv run key.py ~/Videos/sleep.mp4 --name sleep --start 2 --end 6 --smooth
 uv run key.py ~/Videos/walk.mp4  --name walk  --start 10.4 --end 11.6 --facing left
 ```
