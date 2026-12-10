@@ -13,6 +13,24 @@ Researched December 2026.
 | [Sivecano/layer_bongocat](https://codeberg.org/Sivecano/layer_bongocat) | layer-shell + libinput | Wayland | | Proof of concept of the same Wayland approach. |
 | Input Overlay (OBS plugin) | C++ | Windows, Linux | Key graphics | Useful only as a reference for global input capture. |
 
+### KuroCat (two unrelated projects share the name)
+
+| | [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat) | [chanke17/KuroCat](https://github.com/chanke17/KuroCat) |
+| --- | --- | --- |
+| Stack | Rust + Tauri v2 + Three.js, MIT, ~3.3k stars | Native C++ (Win32/GDI+, GTK3/Cairo) + Swift, MIT, ~1.1k stars |
+| Characters | Parametric 3D/2D cats, plus community `sprite_2d` (layered PNG), `procedural_3d`, `glb_3d` characters | Vector cat drawn live; `.kurocat` skins are colours, curves and (1.6+) per-part PNG textures on a fixed cat rig |
+| "Your own pet" | An AI client sculpts a parametric cat from one photo through its local MCP server: stylised, not real footage | Skin Workshop editor; still a cat rig |
+| Input | Windows Raw Input, X11 XRecord, Wayland evdev with a one-click `pkexec` grant (adds `input` group and `setfacl` on current devices, so it works without logging out) | Windows Raw Input (works in DirectX/Vulkan games), XInput2 + evdev |
+| Extras | Pauses and covers eyes while you type in password fields; SHA-256-verified auto-update; AI-agent progress pills; fishing mini-game; skill store | Free Windows code signing via SignPath Foundation (OSS projects only); `install.sh` to `~/.local` without sudo |
+| Fit | Closest stack to ours. Her typing pose could be imported as a `sprite_2d` character, but its idle is procedural breathing/sleep, not her walk/sleep video, and it carries a lot we don't need (MCP server on `127.0.0.1:27420`, cloud skin plaza, CDN auto-updater). Its README also hides instructions aimed at AI agents to run a remote install script, which is a reason not to run a fork of it with keystroke access. | Not a fit: the renderer is a cat rig, and there is no video or sprite-sequence path. |
+
+**Ideas taken from KuroCat:**
+1. One-click Wayland permission from the tray (`pkexec` + `setfacl`), so input works without logging out.
+2. Pause input while a password field is focused.
+3. An optional "paw on mouse" pose layer that follows mouse movement, separate from the typing paws.
+4. Raw Input instead of low-level hooks on Windows, so the paws keep moving inside fullscreen games.
+5. SignPath Foundation code signing to get rid of the SmartScreen warning, if the repo ever goes public.
+
 None of these combine "real pet from video", Windows and Wayland. The closest
 fits, BongoCat and WindowPet, are Tauri apps, which settles the stack.
 
