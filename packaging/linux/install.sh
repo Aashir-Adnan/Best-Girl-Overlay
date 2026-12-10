@@ -41,7 +41,7 @@ if [[ -z $image ]]; then
   }
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  gh release download --repo Aashir-Adnan/paw-overlay --pattern "*_$arch.AppImage" --dir "$tmp"
+  gh release download --repo Aashir-Adnan/Best-Girl-Overlay --pattern "*_$arch.AppImage" --dir "$tmp"
   image=$(find "$tmp" -name '*.AppImage')
 fi
 

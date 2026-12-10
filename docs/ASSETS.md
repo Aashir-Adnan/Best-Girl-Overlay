@@ -98,3 +98,9 @@ Looks to one side are mirrored for the other.
 
 To add or swap one, edit `HEADS` in `parts.py` (photo, scale, neck point,
 outline, yaw and pitch) and run `uv run parts.py`.
+
+## Wake-up face
+
+`public/scenes/wake-hello/face.png` is her face from `footage/src/wake.jpg`,
+cut with `softcut.py` and outlined by `build_wake` in `parts.py`. It shows for a
+moment when she wakes up.

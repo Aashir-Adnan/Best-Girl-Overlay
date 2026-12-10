@@ -311,6 +311,27 @@ def build_library() -> None:
     print(f"library: {len(list(lib.glob('*.png')))} parts -> {lib.relative_to(ROOT)}")
 
 
+# Wake-up scene: just her face, outlined in cut pixels. The flat bottom sits on
+# the screen's edge, so she looks like she's popping up from behind it.
+WAKE_FACE = [(-20, 130), (120, -20), (265, -20), (290, 12), (345, 6), (400, -20), (590, -20), (590, 470),
+             (100, 470), (86, 425), (62, 368), (-20, 345)]
+WAKE_BOTTOM = 438
+
+
+def build_wake() -> None:
+    src = np.array(Image.open(PARTS / "soft_wake.png").convert("RGBA"))
+    mask = np.zeros(src.shape[:2], np.uint8)
+    cv2.fillPoly(mask, [np.array(WAKE_FACE, np.int32)], 255)
+    mask = cv2.GaussianBlur(mask, (0, 0), 4).astype(np.float32) / 255
+    src[..., 3] = (src[..., 3] * np.clip((mask - 0.5) * 2, 0, 1)).astype(np.uint8)
+    lab = cv2.cvtColor(np.ascontiguousarray(src[..., :3]), cv2.COLOR_RGB2LAB).astype(np.float32)
+    lab[..., 0] = 255 * (lab[..., 0] / 255) ** 0.88            # she's in shade: lift it a little
+    src[..., :3] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+    face = Image.fromarray(src[:WAKE_BOTTOM], "RGBA")
+    face.save(ROOT / "public/scenes/wake-hello/face.png", optimize=True)
+
+
 if __name__ == "__main__":
     build_rig()
     build_library()
+    build_wake()

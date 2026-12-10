@@ -1,4 +1,4 @@
-# Paw Overlay
+# Best Girl Overlay
 
 A transparent, click-through desktop overlay where my dog types along with my
 keyboard, paws at the mouse and follows the cursor with her head. When I stop

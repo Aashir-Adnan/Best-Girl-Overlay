@@ -1,6 +1,6 @@
 # Install
 
-Get the files from the [latest release](https://github.com/Aashir-Adnan/paw-overlay/releases/latest).
+Get the files from the [latest release](https://github.com/Aashir-Adnan/Best-Girl-Overlay/releases/latest).
 The repo is private, so you need to be signed in to an account that has access,
 or copy the files over some other way.
 
