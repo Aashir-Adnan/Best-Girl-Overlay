@@ -6,6 +6,7 @@ hl.window_rule({
     float            = true,
     pin              = true,              -- every workspace
     no_initial_focus = true,
+    no_focus         = true,
     no_blur          = true,
     no_shadow        = true,
     no_dim           = true,
@@ -13,6 +14,6 @@ hl.window_rule({
     border_size      = 0,
     rounding         = 0,
     opacity          = "1.0 override",
-    size             = "monitor_w 280",
-    move             = "0 (monitor_h-280)",
+    size             = { "monitor_w", "280" },
+    move             = { "0", "monitor_h-window_h" },
 })

@@ -16,7 +16,14 @@ pub fn run() {
 
             // Full-width strip at the bottom so she can walk edge to edge.
             // (Wayland compositors ignore client positioning: see packaging/linux/hyprland.conf.)
-            if let Ok(Some(monitor)) = window.primary_monitor() {
+            let monitor = window
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| window.current_monitor().ok().flatten())
+                .or_else(|| window.available_monitors().ok().and_then(|m| m.into_iter().next()));
+            eprintln!("[window] monitor: {:?}", monitor.as_ref().map(|m| (m.size(), m.scale_factor())));
+            if let Some(monitor) = monitor {
                 let size = monitor.size();
                 let pos = monitor.position();
                 let h = (STRIP_HEIGHT as f64 * monitor.scale_factor()) as u32;
