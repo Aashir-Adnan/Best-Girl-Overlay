@@ -8,7 +8,15 @@ permissions:
   contents: write
 
 jobs:
+  # Made first, so the builds below all add to the same draft.
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Paw Overlay $GITHUB_REF_NAME" --notes "Install guide - https://github.com/$GITHUB_REPOSITORY/blob/main/docs/INSTALL.md"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   build:
+    needs: draft
     strategy:
       fail-fast: false
       matrix:

@@ -75,7 +75,9 @@ if ask "Start it when you log in?"; then
 fi
 
 # Wayland doesn't share input between apps, so it reads /dev/input there.
-if [[ ${XDG_SESSION_TYPE:-} == wayland ]] && ! id -nG | grep -qw input; then
+can_read=
+for dev in /dev/input/event*; do [[ -r $dev ]] && can_read=1; done
+if [[ ${XDG_SESSION_TYPE:-} == wayland && -z $can_read ]] && ! id -nG "$USER" | grep -qw input; then
   echo
   echo "On Wayland she needs the 'input' group to see your keyboard and mouse."
   echo "Every program you run gets that access too, not just this one."
