@@ -41,19 +41,23 @@ export const ANIMS = [
 ] as const;
 export type AnimName = (typeof ANIMS)[number];
 
-async function loadOne(name: string): Promise<Anim | null> {
+/** Load a sprite folder (sheet.png + manifest.json) from any base URL. */
+export async function loadAnimFrom(name: string, base: string): Promise<Anim | null> {
   try {
-    const res = await fetch(`/dog/${name}/manifest.json`);
+    const b = base.endsWith("/") ? base : base + "/";
+    const res = await fetch(`${b}manifest.json`);
     if (!res.ok) return null;
     const manifest = (await res.json()) as Manifest;
     const image = new Image();
-    image.src = `/dog/${name}/sheet.png`;
+    image.src = `${b}sheet.png`;
     await image.decode();
     return { name, manifest, image };
   } catch {
     return null;
   }
 }
+
+const loadOne = (name: string) => loadAnimFrom(name, `/dog/${name}/`);
 
 export async function loadAll(): Promise<Partial<Record<AnimName, Anim>>> {
   const out: Partial<Record<AnimName, Anim>> = {};

@@ -1,0 +1,88 @@
+# Scenes
+
+A scene is a little set piece that plays on a **trigger**. When more than one
+scene has the same trigger, one is picked at random (weighted), so idle time
+doesn't look the same twice.
+
+| Trigger | When | How long |
+|---|---|---|
+| `idle` | no keyboard or mouse for 8 s | until you're back; with `duration`, it switches to another random idle scene after that many seconds |
+| `wake` | first input after an idle scene | `duration` seconds (default 1.5), then back to typing |
+| `start` | the app starts | `duration` seconds, then typing |
+
+## Where scenes live
+
+- **Your own:** drop a folder into
+  - Linux: `~/.config/paw-overlay/scenes/`
+  - Windows: `%APPDATA%\paw-overlay\scenes\`
+
+  The app creates the folder on first run and reads it at start, so restart
+  the app to pick up a new scene. Nothing needs rebuilding.
+- **Bundled:** `public/scenes/<id>/`, listed in `public/scenes/index.json`.
+  These ship with the app: `nap-in-bed`, `nap-on-floor`, `wake-hello`.
+
+## scene.json
+
+```json
+{
+  "name": "Nap in her bed",
+  "triggers": ["idle"],
+  "weight": 3,
+  "duration": 90,
+  "layers": [
+    { "type": "bed",       "anchor": "right", "x": 140, "bottom": 2,  "height": 120 },
+    { "type": "sprite",    "src": "sleep/", "anchor": "right", "x": 196, "bottom": 10, "height": 132, "fadeEdge": 0.22 },
+    { "type": "bed-front", "anchor": "right", "x": 140, "bottom": 2,  "height": 120 }
+  ]
+}
+```
+
+Layers draw in order, back to front. Sizes and offsets are in pixels for a
+280 px tall strip, and scale with it.
+
+| Field | Meaning |
+|---|---|
+| `type` | `image` (PNG/WebP with transparency), `sprite` (a folder with `sheet.png` + `manifest.json`), `video` (`.webm`; VP9 with alpha for a keyed clip), `bed` / `bed-front` (the built-in dog bed and its front rim; put her between them) |
+| `src` | path relative to the scene folder |
+| `anchor` | `left`, `center` or `right` edge of the screen (default `right`) |
+| `x` | distance from that edge to the layer's near side |
+| `bottom` | distance from the bottom of the screen |
+| `height` | drawn height; width follows the asset's aspect ratio |
+| `flip` | mirror horizontally |
+| `opacity` | 0 to 1 |
+| `fadeEdge` | sprites the camera cut off on one side (see `dock` below): fade that side out over this fraction of the width |
+
+`weight` (default 1) is the relative chance among scenes with the same trigger.
+
+## Adding a video of her
+
+Key her out of the clip (background removed) into a sprite folder inside your
+scene, then point a `sprite` layer at it:
+
+```bash
+cd tools/keying
+uv run key.py ~/Videos/zoomies.mp4 --name zoomies --start 2 --end 5 --align track \
+  --out ~/.config/paw-overlay/scenes/zoomies
+```
+
+That writes `~/.config/paw-overlay/scenes/zoomies/zoomies/` (`sheet.png`,
+`manifest.json`, `preview.webp`). Then add `scene.json` next to it:
+
+```json
+{
+  "name": "Zoomies",
+  "triggers": ["idle"],
+  "duration": 20,
+  "layers": [
+    { "type": "sprite", "src": "zoomies/", "anchor": "center", "x": 0, "bottom": 0, "height": 200 }
+  ]
+}
+```
+
+Useful `key.py` options: `--pingpong` for clips that don't loop cleanly,
+`--smooth` for still clips like sleeping, `--mirror` to face the other way,
+`--dock left|right` when the camera cut her off on that side (anchor her to
+that screen edge, or use `fadeEdge`).
+
+A ready-keyed `.webm` with alpha can go straight into a `video` layer. A plain
+`.mp4` still has its background, so key it with `key.py` first.

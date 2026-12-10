@@ -1,0 +1,8 @@
+{
+  "name": "Hello again",
+  "triggers": ["wake"],
+  "duration": 1.6,
+  "layers": [
+    { "type": "sprite", "src": "../../dog/pose-rest/", "anchor": "right", "x": 170, "bottom": 0, "height": 240 }
+  ]
+}

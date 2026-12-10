@@ -1,12 +1,11 @@
-"""Build her typing rig from two photos and split it into animatable parts.
+"""Build her typing rig from three photos and split it into animatable parts.
 
     uv run parts.py            # writes public/dog/rig/ (parts + rig.json)
 
-Torso and forelegs: footage/parts/full_img24.png (img24, sitting upright, whole
-torso visible). Head: footage/parts/full_img03.png (img03, facing the camera),
-scaled down, colour-matched to the sunlit torso and set on her neck. Both are
-BiRefNet cut-outs (scratch cut.py / key.py). Coordinates below are pixels in
-the img24 cut-out. Parts overlap a little so moving one never opens a gap.
+Torso: img10 (sitting in the alley, whole body), colour-corrected toward
+img24's sunlit fur. Head: img03 (facing the camera). Forelegs: img24's right
+foreleg, complete to the nails, mirrored for the other side so both paws face
+the same way. All are BiRefNet cut-outs in footage/parts/ (scratch cut.py).
 """
 
 from __future__ import annotations
@@ -19,24 +18,30 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-TORSO = ROOT / "footage" / "parts" / "full_img24.png"
-HEADSRC = ROOT / "footage" / "parts" / "full_img03.png"
+PARTS = ROOT / "footage" / "parts"
 OUT = ROOT / "public" / "dog" / "rig"
-SCALE = 0.5            # stored size vs img24 pixels (still ~2x what the strip shows)
+SCALE = 1.0            # stored size vs img10 cut-out pixels (~1.8x what the strip shows)
 
-# img03: head is everything above this jaw curve; chin centre for placement.
+# Torso: img10 (sitting in the alley, whole body, facing the camera).
+TORSO = PARTS / "full_img10.png"
+NECK_CUT_Y = 128       # her own (upturned) head is above this
+NECK_FADE = 40
+CHIN = (186, 168)      # where the new head's chin goes
+OLD_LEGS = (118, 245, 318)   # x0, x1, y0 of her own forelegs (cut off by the photo)
+# Head: img03 (facing the camera), cut at the jaw.
+HEADSRC = PARTS / "full_img03.png"
 JAW_Y, JAW_CX, JAW_HALF, JAW_DIP = 1000, 330, 210, 45
 CHIN_03 = (330, 1030)
-# img24: where her chin goes, how big the head is, and where the torso is cut.
-HEAD_SCALE = 0.58
-CHIN_24 = (318, 470)
-NECK_CUT_Y = 320       # torso above this (her own upturned head) is dropped
-# Forelegs: elbow pivot and paw centre (img24), and the columns each occupies.
-LEG_TOP = 760
-LEGS = {
-    "leg_l": {"cols": (230, 410), "pivot": (335, 775), "paw": (300, 1012)},
-    "leg_r": {"cols": (410, 548), "pivot": (468, 775), "paw": (468, 1062)},
-}
+HEAD_SCALE = 0.215
+# Forelegs: img24's right foreleg (complete paw, nails and all), used for both
+# sides (mirrored for the other one) so both paws face the same way.
+LEGSRC = PARTS / "full_img24.png"
+LEG_BOX = (410, 742, 548, 1098)          # x0, y0, x1, y1 in img24
+LEG_PIVOT, LEG_PAW = (468, 775), (468, 1062)
+LEG_SCALE = 0.5
+ELBOWS = {"leg_l": (156, 330), "leg_r": (214, 330)}   # in img10 cut, viewer's left/right
+# Colour target: img24's sunlit fur.
+GRADE_REF = PARTS / "full_img24.png"
 
 
 def feather(alpha: np.ndarray, y: int, top: bool, width: int = 16) -> np.ndarray:
@@ -45,14 +50,16 @@ def feather(alpha: np.ndarray, y: int, top: bool, width: int = 16) -> np.ndarray
     return (alpha.astype(float) * ramp[:, None]).astype(np.uint8)
 
 
-def match_fur(src: np.ndarray, ref: np.ndarray, amount: float = 0.7) -> np.ndarray:
-    """Move src's tan fur toward ref's in Lab (mean and spread), keeping darks."""
-    def tan(a):
+def grade(src: np.ndarray, ref: np.ndarray, amount: float = 0.85, tan_only: bool = False) -> np.ndarray:
+    """Move src's fur colour toward ref's in Lab (mean and spread)."""
+    def stats(a):
         lab = cv2.cvtColor(np.ascontiguousarray(a[..., :3]), cv2.COLOR_RGB2LAB).astype(float)
-        m = (a[..., 3] > 200) & (lab[..., 0] > 90) & (lab[..., 2] > 140)
+        m = a[..., 3] > 200
+        if tan_only:
+            m &= (lab[..., 0] > 90) & (lab[..., 2] > 140)
         return lab, m
-    sl, sm = tan(src)
-    rl, rm = tan(ref)
+    sl, sm = stats(src)
+    rl, rm = stats(ref)
     out = sl.copy()
     for c in range(3):
         s_mu, s_sd = sl[..., c][sm].mean(), sl[..., c][sm].std() + 1e-6
@@ -64,7 +71,7 @@ def match_fur(src: np.ndarray, ref: np.ndarray, amount: float = 0.7) -> np.ndarr
 
 
 def save(arr: np.ndarray, name: str, origin: tuple[float, float]) -> dict:
-    """Crop to content, downscale, save; return the part's box in rig units."""
+    """Crop to content, scale, save; return the part's box in rig units."""
     ys, xs = np.nonzero(arr[..., 3] > 0)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     img = Image.fromarray(arr[y0:y1, x0:x1], "RGBA")
@@ -75,59 +82,68 @@ def save(arr: np.ndarray, name: str, origin: tuple[float, float]) -> dict:
 
 def build_rig() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("paw_*.png"):
-        old.unlink()
-    torso = np.array(Image.open(TORSO).convert("RGBA"))
+    ref = np.array(Image.open(GRADE_REF).convert("RGBA"))
+    torso = grade(np.array(Image.open(TORSO).convert("RGBA")), ref, 0.9)
+    Image.fromarray(torso, "RGBA").save(PARTS / "img10_graded.png")
     H, W = torso.shape[:2]
     yy, xx = np.mgrid[0:H, 0:W]
     a = torso[..., 3]
+    parts: dict[str, dict] = {}
 
-    # Head from img03, cut at the jaw, colour-matched, scaled.
+    # Head from img03, cut at the jaw (soft), graded the same way, scaled.
     h03 = np.array(Image.open(HEADSRC).convert("RGBA"))
     hy, hx = np.mgrid[0:h03.shape[0], 0:h03.shape[1]]
     jaw = JAW_Y + JAW_DIP * np.clip(1 - ((hx - JAW_CX) / JAW_HALF) ** 2, 0, 1)
     keep = ~((hx > 560) & (hy > 640))                        # drop her tail
-    fade = np.clip((jaw - hy) / 40.0, 0, 1)                   # soft jaw line over the neck
+    fade = np.clip((jaw - hy) / 40.0, 0, 1)
     h03[..., 3] = (np.where(keep, h03[..., 3], 0) * fade).astype(np.uint8)
-    h03 = match_fur(h03, torso)
+    h03 = grade(h03, ref, 0.6, tan_only=True)
     hw, hh = round(h03.shape[1] * HEAD_SCALE), round(h03.shape[0] * HEAD_SCALE)
     head = np.array(Image.fromarray(h03, "RGBA").resize((hw, hh), Image.LANCZOS))
-    # Head origin in img24 coordinates (may be above the torso: negative y).
-    hox = CHIN_24[0] - CHIN_03[0] * HEAD_SCALE
-    hoy = CHIN_24[1] - CHIN_03[1] * HEAD_SCALE
-
-    parts: dict[str, dict] = {}
+    hox, hoy = CHIN[0] - CHIN_03[0] * HEAD_SCALE, CHIN[1] - CHIN_03[1] * HEAD_SCALE
     parts["head"] = save(head, "head", (hox, hoy))
-    parts["head"]["neck"] = [CHIN_24[0] * SCALE, (CHIN_24[1] - 40) * SCALE]
+    parts["head"]["neck"] = [CHIN[0] * SCALE, (CHIN[1] - 10) * SCALE]
 
-    # Body: neck down to haunches, minus her own head, minus the lower forelegs
-    # (kept a little past LEG_TOP and faded, so legs blend in on top).
+    # Body: neck to haunches and tail. Her own forelegs (cut off by the photo)
+    # are removed: the chest fades out where they were, so between the new
+    # legs you see through, as you would between a sitting dog's forelegs.
     body = torso.copy()
-    alpha = feather(np.where(yy >= NECK_CUT_Y, a, 0), NECK_CUT_Y, top=True, width=70)
-    alpha = np.where((yy < NECK_CUT_Y + 60) & (xx > 470), 0, alpha)   # her upturned ear
-    in_legs = np.zeros_like(alpha, bool)
-    for leg in LEGS.values():
-        c0, c1 = leg["cols"]
-        in_legs |= (xx >= c0) & (xx < c1)
-    faded = feather(alpha, LEG_TOP + 25, top=False, width=30)
-    alpha = np.where(in_legs, faded, alpha)
-    body[..., 3] = alpha
+    x0, x1, y0 = OLD_LEGS
+    cx, half = (x0 + x1) / 2, (x1 - x0) / 2
+    across = np.clip((half - np.abs(xx - cx)) / 22.0, 0, 1)          # soft sides
+    down = np.clip((yy - y0) / 38.0, 0, 1)                            # soft top
+    gone = across * down
+    alpha = feather(np.where(yy >= NECK_CUT_Y, a, 0), NECK_CUT_Y, top=True, width=NECK_FADE)
+    alpha = np.where((xx < 132) & (yy < 166), 0, alpha)       # her own muzzle, turned away
+    body[..., 3] = (alpha * (1 - gone)).astype(np.uint8)
     parts["body"] = save(body, "body", (0, 0))
 
-    for name, leg in LEGS.items():
-        c0, c1 = leg["cols"]
-        part = torso.copy()
-        m = (yy >= LEG_TOP - 10) & (xx >= c0) & (xx < c1)
-        part[..., 3] = feather(np.where(m, a, 0), LEG_TOP - 10, top=True, width=24)
-        info = save(part, name, (0, 0))
-        info["pivot"] = [leg["pivot"][0] * SCALE, leg["pivot"][1] * SCALE]
-        info["paw"] = [leg["paw"][0] * SCALE, leg["paw"][1] * SCALE]
+    # Forelegs from img24, graded, scaled, one mirrored.
+    src = np.array(Image.open(LEGSRC).convert("RGBA"))
+    lx0, ly0, lx1, ly1 = LEG_BOX
+    leg = src[ly0:ly1, lx0:lx1].copy()
+    leg[..., 3] = feather(leg[..., 3], 0, top=True, width=26)
+    leg = grade(leg, ref, 0.3)
+    lw, lh = round(leg.shape[1] * LEG_SCALE), round(leg.shape[0] * LEG_SCALE)
+    leg = np.array(Image.fromarray(leg, "RGBA").resize((lw, lh), Image.LANCZOS))
+    piv = ((LEG_PIVOT[0] - lx0) * LEG_SCALE, (LEG_PIVOT[1] - ly0) * LEG_SCALE)
+    paw = ((LEG_PAW[0] - lx0) * LEG_SCALE, (LEG_PAW[1] - ly0) * LEG_SCALE)
+    for name, (ex, ey) in ELBOWS.items():
+        img, px, qx = leg, piv[0], paw[0]
+        if name == "leg_l":                                  # mirror for her other leg
+            img, px, qx = leg[:, ::-1].copy(), lw - piv[0], lw - paw[0]
+        ox, oy = ex - px, ey - piv[1]
+        info = save(img, name, (ox, oy))
+        info["pivot"] = [ex * SCALE, ey * SCALE]
+        info["paw"] = [(ox + qx) * SCALE, (oy + paw[1]) * SCALE]
         parts[name] = info
 
     top = min(p["y"] for p in parts.values())
     rig = {
-        "sources": {"torso": "footage/src/img24.jpg", "head": "footage/src/img03.jpg"},
+        "sources": {"torso": "footage/src/img10.jpg", "head": "footage/src/img03.jpg",
+                    "legs": "footage/src/img24.jpg (right foreleg, mirrored for the left)"},
         "top": top,
+        "bodyBottom": H * SCALE,
         "width": W * SCALE,
         "height": H * SCALE,
         "drawOrder": ["body", "head", "leg_l", "leg_r"],

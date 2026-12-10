@@ -28,7 +28,13 @@
         "visibleOnAllWorkspaces": true
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$CONFIG/paw-overlay/scenes/**"]
+      }
+    }
   },
   "bundle": {
     "active": true,

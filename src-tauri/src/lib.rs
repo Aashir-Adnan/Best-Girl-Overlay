@@ -9,8 +9,36 @@ use tauri::{Manager, PhysicalPosition, PhysicalSize};
 const STRIP_HEIGHT: u32 = 280;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[derive(serde::Serialize)]
+struct UserScene {
+    dir: String,
+    json: String,
+}
+
+/// Your own scenes: every folder with a scene.json under
+/// <config>/paw-overlay/scenes (~/.config on Linux, %APPDATA% on Windows).
+/// The folder is created on first run so it's easy to find.
+#[tauri::command]
+fn user_scenes(app: tauri::AppHandle) -> Vec<UserScene> {
+    let Ok(config) = app.path().config_dir() else { return vec![] };
+    let root = config.join("paw-overlay").join("scenes");
+    let _ = std::fs::create_dir_all(&root);
+    let mut out = vec![];
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for e in entries.flatten() {
+            let dir = e.path();
+            if let Ok(json) = std::fs::read_to_string(dir.join("scene.json")) {
+                out.push(UserScene { dir: dir.to_string_lossy().into_owned(), json });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
+    out
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![user_scenes])
         .setup(|app| {
             let window = app.get_webview_window("main").expect("main window");
 

@@ -1,0 +1,9 @@
+{
+  "name": "Nap against the screen edge",
+  "triggers": ["idle"],
+  "weight": 1,
+  "duration": 45,
+  "layers": [
+    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 0, "bottom": 0, "height": 200 }
+  ]
+}

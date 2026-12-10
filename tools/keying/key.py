@@ -230,7 +230,12 @@ def main() -> None:
     ap.add_argument("--dock", choices=["left", "right"],
                     help="she is cut off by the camera frame on this side: the app puts that side flush with the screen edge")
     ap.add_argument("--repack", action="store_true", help="re-pack existing work/<name>/cutout frames (after hand edits)")
+    ap.add_argument("--out", type=Path,
+                    help="put the <name> sprite folder in this folder instead of public/dog/ (e.g. a scene folder)")
     args = ap.parse_args()
+    if args.out:
+        global OUT_ROOT
+        OUT_ROOT = args.out.expanduser().resolve()
 
     work = WORK_ROOT / args.name
     cutouts = work / "cutout"
