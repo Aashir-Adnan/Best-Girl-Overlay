@@ -18,7 +18,7 @@ interface PropImage { file: string; size: [number, number]; img: HTMLImageElemen
 export interface Props {
   keyboard: PropImage & { pressed: string; pressedImg: HTMLImageElement; keys: KeyInfo[] };
   mouse: PropImage;
-  bed: PropImage & { front: string; frontImg: HTMLImageElement };
+  bed: PropImage & { front: string; frontImg: HTMLImageElement; blanket: string; blanketImg: HTMLImageElement };
 }
 
 const load = async (src: string) => {
@@ -34,9 +34,9 @@ export async function loadProps(): Promise<Props | null> {
     if (!res.ok) return null;
     const p = (await res.json()) as Props;
     const base = "/props/";
-    [p.keyboard.img, p.keyboard.pressedImg, p.mouse.img, p.bed.img, p.bed.frontImg] = await Promise.all([
+    [p.keyboard.img, p.keyboard.pressedImg, p.mouse.img, p.bed.img, p.bed.frontImg, p.bed.blanketImg] = await Promise.all([
       load(base + p.keyboard.file), load(base + p.keyboard.pressed), load(base + p.mouse.file),
-      load(base + p.bed.file), load(base + p.bed.front),
+      load(base + p.bed.file), load(base + p.bed.front), load(base + p.bed.blanket),
     ]);
     for (const k of p.keyboard.keys) k.clip = convexHull(k.hull.map(([x, y]) => ({ x, y })));
     return p;

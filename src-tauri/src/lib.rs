@@ -1,3 +1,4 @@
+mod cursor;
 mod input;
 
 use std::sync::atomic::Ordering;
@@ -51,6 +52,10 @@ pub fn run() {
                 .or_else(|| window.current_monitor().ok().flatten())
                 .or_else(|| window.available_monitors().ok().and_then(|m| m.into_iter().next()));
             eprintln!("[window] monitor: {:?}", monitor.as_ref().map(|m| (m.size(), m.scale_factor())));
+            let screen = monitor.as_ref().map(|m| {
+                let k = m.scale_factor();
+                [m.position().x as f64 / k, m.position().y as f64 / k, m.size().width as f64 / k, m.size().height as f64 / k]
+            });
             if let Some(monitor) = monitor {
                 let size = monitor.size();
                 let pos = monitor.position();
@@ -65,6 +70,7 @@ pub fn run() {
             let _ = window.set_ignore_cursor_events(true);
 
             let activity = input::start(app.handle().clone());
+            cursor::start(app.handle().clone(), activity.clone(), screen);
 
             let pause = CheckMenuItem::with_id(app, "pause", "Pause", true, false, None::<&str>)?;
             let hide = CheckMenuItem::with_id(app, "hide", "Hide", true, false, None::<&str>)?;

@@ -14,9 +14,10 @@ export type Trigger = "idle" | "wake" | "start";
 
 export interface LayerDef {
   /** image: a PNG/WebP. sprite: a folder with sheet.png + manifest.json.
-   *  video: webm (VP9 with alpha for a keyed clip) or mp4. "bed" / "bed-front":
-   *  the built-in dog bed and its front rim (draw her between them). */
-  type: "image" | "sprite" | "video" | "bed" | "bed-front";
+   *  video: webm (VP9 with alpha for a keyed clip) or mp4. "bed", "bed-blanket",
+   *  "bed-front": the built-in dog bed, its blanket and its front rim; give
+   *  all three the same position and draw her after the bed. */
+  type: "image" | "sprite" | "video" | "bed" | "bed-blanket" | "bed-front";
   src?: string;
   /** Where: anchor edge of the screen, x offset from it, and bottom offset, in
    *  px at a 280 px tall strip (scaled with the strip). */
@@ -30,9 +31,11 @@ export interface LayerDef {
    *  side out over this fraction of the width, e.g. 0.2, so she melts into
    *  the bed instead of ending in a straight edge. */
   fadeEdge?: number;
-  /** Hide this fraction of the layer's bottom, e.g. a leg that would hang out
-   *  below the bed. */
-  cropBottom?: number;
+  /** Show only part of the layer: [left, top, right, bottom] as fractions of
+   *  its box, e.g. [0, 0, 1, 0.8] hides a leg hanging out below the bed. */
+  crop?: [number, number, number, number];
+  /** Turn the layer, degrees clockwise, about the middle of its box. */
+  rotate?: number;
 }
 
 export interface SceneDef {
@@ -57,7 +60,7 @@ export interface Scene extends SceneDef { id: string; layers: Layer[] }
 
 const scratch = document.createElement("canvas");
 
-interface Builtins { bed: HTMLImageElement; bedFront: HTMLImageElement }
+interface Builtins { bed: HTMLImageElement; bedFront: HTMLImageElement; blanket: HTMLImageElement }
 
 async function prepare(id: string, def: SceneDef, url: (src: string) => string): Promise<Scene | null> {
   try {
@@ -148,8 +151,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number
   for (const l of scene.layers) {
     const h = l.height * s;
     let src: CanvasImageSource | null = null, w = 0;
-    if (l.type === "bed" || l.type === "bed-front") {
-      src = l.type === "bed" ? b.bed : b.bedFront;
+    if (l.type === "bed" || l.type === "bed-blanket" || l.type === "bed-front") {
+      src = l.type === "bed" ? b.bed : l.type === "bed-blanket" ? b.blanket : b.bedFront;
       w = (b.bed.naturalWidth / b.bed.naturalHeight) * h;
     } else if (l.image) {
       src = l.image; w = (l.image.naturalWidth / l.image.naturalHeight) * h;
@@ -164,9 +167,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number
     const bottom = H - (l.bottom ?? 0) * s;
     ctx.save();
     ctx.globalAlpha = alpha * (l.opacity ?? 1);
-    if (l.cropBottom) {
+    if (l.rotate) {
+      ctx.translate(x + w / 2, bottom - h / 2);
+      ctx.rotate((l.rotate * Math.PI) / 180);
+      ctx.translate(-x - w / 2, h / 2 - bottom);
+    }
+    if (l.crop) {
+      const [cl, ct, cr, cb] = l.crop;
       ctx.beginPath();
-      ctx.rect(x, bottom - h, w, h * (1 - l.cropBottom));
+      ctx.rect(x + w * cl, bottom - h + h * ct, w * (cr - cl), h * (cb - ct));
       ctx.clip();
     }
     if (l.anim && l.fadeEdge && dockedSide(l.anim)) {

@@ -13,6 +13,9 @@ meta = json.loads((d / "props.json").read_text())
 
 
 def crop(entry, files, pad=4):
+    if entry.get("cropped"):            # build_props.py writes a fresh entry when it re-renders
+        return 0, 0
+    entry["cropped"] = True
     ims = [Image.open(d / f) for f in files]
     boxes = [im.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() for im in ims]
     x0 = max(0, min(b[0] for b in boxes) - pad)
@@ -41,6 +44,6 @@ for k in kb["keys"]:
     for field in ("top", "hull"):
         k[field] = [[p[0] - ox, p[1] - oy] for p in k[field]]
 crop(meta["mouse"], [meta["mouse"]["file"]])
-crop(meta["bed"], [meta["bed"]["file"], meta["bed"]["front"]])
+crop(meta["bed"], [meta["bed"]["file"], meta["bed"]["blanket"], meta["bed"]["front"]])
 (d / "props.json").write_text(json.dumps(meta, indent=1) + "\n")
 print({k: v["size"] for k, v in meta.items() if isinstance(v, dict)})

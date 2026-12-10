@@ -3,12 +3,13 @@
 // pivot at the shoulder, under the chest layer, and stretch, so each paw can reach the key that was
 // pressed or the mouse.
 
+import { Gaze, type HeadPart } from "./gaze";
+
 interface Part {
   file: string;
   x: number; y: number; w: number; h: number;   // box in rig units
   pivot?: [number, number];                      // legs: shoulder
   paw?: [number, number];                        // legs: paw centre at rest
-  neck?: [number, number];                       // head: pivot
   img: HTMLImageElement;
 }
 
@@ -19,6 +20,8 @@ export interface Rig {
   height: number;
   drawOrder: string[];
   parts: Record<string, Part>;
+  heads: Record<string, HeadPart>;   // one per direction she can look
+  neck: [number, number];            // where heads join and pivot
 }
 
 export async function loadRig(): Promise<Rig | null> {
@@ -26,7 +29,7 @@ export async function loadRig(): Promise<Rig | null> {
     const res = await fetch("/dog/rig/rig.json");
     if (!res.ok) return null;
     const rig = (await res.json()) as Rig;
-    await Promise.all(Object.values(rig.parts).map(async (p) => {
+    await Promise.all([...Object.values(rig.parts), ...Object.values(rig.heads)].map(async (p) => {
       p.img = new Image();
       p.img.src = `/dog/rig/${p.file}`;
       await p.img.decode();
@@ -91,7 +94,7 @@ function drawLeg(ctx: CanvasRenderingContext2D, sc: Scene, leg: Part, paw: Pt, p
 /** Draw her, back to front: body, `between` (keyboard and mouse, hiding her
  *  lower body), forelegs, then the chest over the leg tops, then the head. */
 export function drawRig(ctx: CanvasRenderingContext2D, sc: Scene, left: Pt, right: Pt, pressL: number, pressR: number,
-                        between?: () => void) {
+                        gaze: Gaze, now: number, between?: () => void) {
   const P = sc.rig.parts;
   const inRig = (draw: () => void) => {
     ctx.save();
@@ -106,11 +109,6 @@ export function drawRig(ctx: CanvasRenderingContext2D, sc: Scene, left: Pt, righ
   drawLeg(ctx, sc, P.leg_r, right, pressR);
   inRig(() => {
     drawPart(ctx, P.chest);
-    // Head turns a little toward the busy paw and dips on key presses.
-    const [nx, ny] = P.head.neck ?? [P.head.x + P.head.w / 2, P.head.y + P.head.h * 0.92];
-    ctx.translate(nx, ny + sc.headBob / sc.scale);
-    ctx.rotate(sc.headTilt);
-    ctx.translate(-nx, -ny);
-    drawPart(ctx, P.head);
+    gaze.draw(ctx, now, sc.headTilt, sc.headBob / sc.scale);
   });
 }

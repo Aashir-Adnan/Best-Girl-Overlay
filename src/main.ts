@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { loadRig, drawRig, newPaw, type Rig, type Scene as RigScene } from "./rig";
+import { Gaze } from "./gaze";
 import { loadProps, KeyboardView, type Props, type KeyInfo } from "./props";
 import { loadScenes, pick, drawScene, setPlaying, type Scene, type Trigger } from "./scenes";
 
@@ -19,6 +20,7 @@ const ctx = canvas.getContext("2d")!;
 const hint = document.getElementById("hint")!;
 
 let rig: Rig | null = null;
+let gaze: Gaze | null = null;
 let props: Props | null = null;
 let kbv: KeyboardView | null = null;
 let scenes: Scene[] = [];
@@ -28,6 +30,10 @@ const down = new Map<KeyInfo, number>();     // key -> pressed until
 let headTilt = 0, headBob = 0, lean = 0;
 let mouseX = 0, mouseY = 0;                  // smoothed mouse offset, -1..1
 let lastMouse = -1e9, lastInput = performance.now();
+// Cursor in window px (above the strip is negative y). The app reports it; where
+// the desktop won't say (some Wayland ones), mouse movement is added up instead.
+let cursor = { x: innerWidth / 2, y: 0 };
+let cursorKnown = false, lastFrame = performance.now();
 let pendingKeys: [number, number][] = [];
 
 // What's on screen: typing, or a scene (idle / wake / start).
@@ -67,6 +73,9 @@ function onInput(s: InputSnap) {
   }
   if (s.clicks || s.dx || s.dy) lastMouse = now;
   if (s.clicks) { pawL.pressUntil = now + PAW_DOWN_MS; pawL.lastActive = now; }
+  if (!cursorKnown) {
+    cursor = { x: clamp(cursor.x + s.dx, 0, innerWidth), y: clamp(cursor.y + s.dy, innerHeight - screen.height, innerHeight) };
+  }
   mouseX = clamp(mouseX + s.dx / 400, -1, 1);
   mouseY = clamp(mouseY + s.dy / 400, -1, 1);
   pendingKeys.push(...(s.keys ?? []));
@@ -89,7 +98,7 @@ function update(now: number) {
 
 // --- typing: her rig behind the keyboard, mouse on her right ------------------
 function drawTyping(now: number, H: number, s: number) {
-  if (!rig || !props || !kbv) return;
+  if (!rig || !props || !kbv || !gaze) return;
   const r = rig;
   kbv.scale = (KB_W * s) / props.keyboard.size[0];
   kbv.x = innerWidth - 150 * s - kbv.w;
@@ -155,8 +164,13 @@ function drawTyping(now: number, H: number, s: number) {
   headBob *= 0.85;
   sc.headTilt = headTilt; sc.headBob = headBob;
 
+  // Eyes are a head's height above the neck joint.
+  const eye = { x: sc.ox + r.neck[0] * sc.scale, y: sc.oy + (r.neck[1] - 120) * sc.scale };
+  gaze.update((cursor.x - eye.x) / s, (cursor.y - eye.y) / s, now, Math.min(0.1, (now - lastFrame) / 1000));
+  lastFrame = now;
+
   const clicked = mouseActive && now < pawL.pressUntil;
-  drawRig(ctx, sc, pawL.pos!, pawR.pos!, now < pawL.pressUntil ? 2 * s : 0, now < pawR.pressUntil ? 2 * s : 0, () => {
+  drawRig(ctx, sc, pawL.pos!, pawR.pos!, now < pawL.pressUntil ? 2 * s : 0, now < pawR.pressUntil ? 2 * s : 0, gaze, now, () => {
     // Soft contact shadow, then the keyboard (hides her lower body) and mouse.
     ctx.fillStyle = "rgba(0,0,0,0.18)";
     ctx.beginPath();
@@ -172,7 +186,7 @@ function drawShow(v: Show, now: number, alpha: number) {
   ctx.save();
   ctx.globalAlpha = alpha;
   if (v.kind === "typing") drawTyping(now, H, s);
-  else if (props) drawScene(ctx, v.scene, (now - v.since) / 1000, alpha, { bed: props.bed.img, bedFront: props.bed.frontImg });
+  else if (props) drawScene(ctx, v.scene, (now - v.since) / 1000, alpha, { bed: props.bed.img, bedFront: props.bed.frontImg, blanket: props.bed.blanketImg });
   ctx.restore();
 }
 
@@ -195,6 +209,7 @@ function frame(now: number) {
 async function main() {
   resize();
   [rig, props, scenes] = await Promise.all([loadRig(), loadProps(), loadScenes()]);
+  if (rig) gaze = new Gaze(rig.heads, rig.neck);
   if (props) kbv = new KeyboardView(props.keyboard);
   playTrigger("start", performance.now());
   if (!("__TAURI_INTERNALS__" in window)) {
@@ -209,14 +224,19 @@ async function main() {
       return [13 / 15, 0.5];
     };
     addEventListener("keydown", (e) => onInput({ left: 0, right: 0, clicks: 0, dx: 0, dy: 0, keys: [pos(e.key)] }));
+    addEventListener("mousemove", (e) => { cursorKnown = true; cursor = { x: e.clientX, y: e.clientY }; });
     addEventListener("mousemove", (e) => onInput({ left: 0, right: 0, clicks: 0, dx: e.movementX, dy: e.movementY }));
     addEventListener("mousedown", () => onInput({ left: 0, right: 0, clicks: 1, dx: 0, dy: 0 }));
     document.body.style.background = "#556";
-    (window as unknown as { paw: object }).paw = { idleNow: () => { lastInput = -1e9; } };
+    (window as unknown as { paw: object }).paw = {
+      idleNow: () => { lastInput = -1e9; },
+      look: (x: number, y: number) => { cursorKnown = true; cursor = { x, y }; },
+    };
     requestAnimationFrame(frame);
     return;
   }
   await listen<InputSnap>("input", (e) => onInput(e.payload));
+  await listen<{ x: number; y: number }>("cursor", (e) => { cursorKnown = true; cursor = e.payload; });
   await listen<{ ok: boolean; backend: string; message: string }>("input-status", (e) => {
     if (!e.payload.ok) {
       hint.textContent = `Input not captured (${e.payload.backend}): ${e.payload.message}`;

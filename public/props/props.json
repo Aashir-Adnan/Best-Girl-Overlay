@@ -5681,21 +5681,25 @@
      ]
     ]
    }
-  ]
+  ],
+  "cropped": true
  },
  "mouse": {
   "file": "mouse.png",
   "size": [
    203,
    205
-  ]
+  ],
+  "cropped": true
  },
  "bed": {
   "file": "bed.png",
+  "blanket": "bed_blanket.png",
   "front": "bed_front.png",
   "size": [
-   877,
-   454
-  ]
+   1000,
+   533
+  ],
+  "cropped": true
  }
 }

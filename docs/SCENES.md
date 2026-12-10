@@ -30,9 +30,11 @@ doesn't look the same twice.
   "weight": 3,
   "duration": 90,
   "layers": [
-    { "type": "bed",       "anchor": "right", "x": 140, "bottom": 2,  "height": 120 },
-    { "type": "sprite",    "src": "sleep/", "anchor": "right", "x": 196, "bottom": 10, "height": 132, "fadeEdge": 0.22 },
-    { "type": "bed-front", "anchor": "right", "x": 140, "bottom": 2,  "height": 120 }
+    { "type": "bed",         "anchor": "right", "x": 90,  "bottom": 0,   "height": 160 },
+    { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 1, 0.6] },
+    { "type": "bed-blanket", "anchor": "right", "x": 58,  "bottom": 0,   "height": 168, "crop": [0, 0, 1, 0.63] },
+    { "type": "bed-front",   "anchor": "right", "x": 90,  "bottom": 0,   "height": 160 },
+    { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 0.31, 0.6] }
   ]
 }
 ```
@@ -42,7 +44,7 @@ Layers draw in order, back to front. Sizes and offsets are in pixels for a
 
 | Field | Meaning |
 |---|---|
-| `type` | `image` (PNG/WebP with transparency), `sprite` (a folder with `sheet.png` + `manifest.json`), `video` (`.webm`; VP9 with alpha for a keyed clip), `bed` / `bed-front` (the built-in dog bed and its front rim; put her between them) |
+| `type` | `image` (PNG/WebP with transparency), `sprite` (a folder with `sheet.png` + `manifest.json`), `video` (`.webm`; VP9 with alpha for a keyed clip), `bed`, `bed-blanket`, `bed-front` (the built-in dog bed, its blanket and its front rim; same position for all three, her after `bed`) |
 | `src` | path relative to the scene folder |
 | `anchor` | `left`, `center` or `right` edge of the screen (default `right`) |
 | `x` | distance from that edge to the layer's near side |
@@ -51,7 +53,8 @@ Layers draw in order, back to front. Sizes and offsets are in pixels for a
 | `flip` | mirror horizontally |
 | `opacity` | 0 to 1 |
 | `fadeEdge` | sprites the camera cut off on one side (see `dock` below): fade that side out over this fraction of the width |
-| `cropBottom` | hide this fraction of the layer's bottom, e.g. a leg hanging out below the bed |
+| `crop` | show only part of the layer: `[left, top, right, bottom]` as fractions of its box |
+| `rotate` | turn the layer, degrees clockwise |
 
 `weight` (default 1) is the relative chance among scenes with the same trigger.
 

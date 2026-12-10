@@ -80,3 +80,22 @@ uv run key.py ~/Videos/walk.mp4    --name walk --start 10.4 --end 11.6 --facing 
 - The source videos are git-ignored; only the sprite sheets get committed.
 - To check sprites without the app, run `npm run dev` and open
   http://localhost:1420. In a plain browser the page's own keys and mouse drive her.
+
+## Heads that follow the cursor
+
+`tools/keying/parts.py` cuts one head per direction and writes it to
+`public/dog/rig/head-*.png`, matched to the torso's color and softness. The app
+shows the nearest look and pivots it at the neck for the angles in between.
+Looks to one side are mirrored for the other.
+
+| Look | Photo |
+| --- | --- |
+| straight ahead | img03 |
+| down | img12 |
+| side | img14 |
+| side and down | img15 |
+| side and up | img04 |
+| up | img24 |
+
+To add or swap one, edit `HEADS` in `parts.py` (photo, scale, neck point,
+outline, yaw and pitch) and run `uv run parts.py`.

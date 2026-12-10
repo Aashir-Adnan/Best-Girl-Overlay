@@ -300,41 +300,184 @@ def mouse():
     return res
 
 
-def bed(front_only=False):
+def mesh_grid(name, fn, nu, nv, material, wrap_u=True, wrap_v=True):
+    """Surface from fn(u, v) -> Vector, u and v in 0..1."""
+    verts = [fn(i / (nu if wrap_u else nu - 1), j / (nv if wrap_v else nv - 1)) for i in range(nu) for j in range(nv)]
+    faces = []
+    for i in range(nu if wrap_u else nu - 1):
+        for j in range(nv if wrap_v else nv - 1):
+            i2, j2 = (i + 1) % nu, (j + 1) % nv
+            faces.append((i * nv + j, i2 * nv + j, i2 * nv + j2, i * nv + j2))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    me.materials.append(material)
+    for p in me.polygons:
+        p.use_smooth = True
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    return ob
+
+
+def striped(name, a, b, c, axis="X", freq=9.0):
+    """Knitted-looking fabric with stripes of three colours."""
+    m = noisy_fabric(name, a, a, scale=300)
+    nt = m.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    uv = nt.nodes.new("ShaderNodeAttribute")
+    uv.attribute_name = "stripe"
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = freq
+    fr = nt.nodes.new("ShaderNodeMath")
+    fr.operation = "FRACT"
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    el = ramp.color_ramp.elements
+    el[0].position, el[0].color = 0.0, (*a, 1)
+    el[1].position, el[1].color = 0.55, (*b, 1)
+    e = el.new(0.7)
+    e.color = (*a, 1)
+    e = el.new(0.8)
+    e.color = (*c, 1)
+    e = el.new(0.9)
+    e.color = (*a, 1)
+    nt.links.new(uv.outputs["Fac"], mul.inputs[0])
+    nt.links.new(mul.outputs[0], fr.inputs[0])
+    nt.links.new(fr.outputs[0], ramp.inputs["Fac"])
+    for l in list(bsdf.inputs["Base Color"].links):
+        nt.links.remove(l)
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    return m
+
+
+def bed(layer="all"):
+    """A classic bolster bed: puffy stitched rim, low in front, with paw-print
+    patches, a fleece cushion and a striped blanket. layer: "all" (no blanket),
+    "blanket", or "front" (the near part of the rim, drawn over her)."""
     reset()
-    plush = noisy_fabric("plush", (0.075, 0.07, 0.068), (0.025, 0.024, 0.024), scale=520)
-    cushion = noisy_fabric("cushion", (0.86, 0.8, 0.7), (0.74, 0.67, 0.57), scale=240)
+    bpy.context.scene.view_settings.view_transform = "Standard"      # keep the colours lively
+    coral = noisy_fabric("coral", (0.62, 0.10, 0.075), (0.48, 0.065, 0.05), scale=260)
+    piping = noisy_fabric("piping", (0.86, 0.66, 0.38), (0.76, 0.55, 0.3), scale=300)
+    fleece = noisy_fabric("fleece", (0.80, 0.66, 0.46), (0.62, 0.48, 0.31), scale=70)
+    patch = noisy_fabric("patch", (0.90, 0.77, 0.57), (0.80, 0.66, 0.46), scale=300)
+    teal = striped("blanket", (0.02, 0.23, 0.25), (0.86, 0.72, 0.5), (0.72, 0.26, 0.05), freq=5.0)
     hold = holdout()
-    sx, sy = 1.0, 0.72
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.36, minor_radius=0.095, major_segments=96, minor_segments=32,
-                                     location=(0, 0, 0.085))
-    rim = bpy.context.active_object
-    rim.scale = (sx, sy, 0.95)
-    rim.data.materials.append(plush)
-    bpy.ops.object.shade_smooth()
-    sub = rim.modifiers.new("sub", "SUBSURF")
-    sub.levels = 1
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.34, depth=0.07, vertices=96, location=(0, 0, 0.04))
-    pad = bpy.context.active_object
-    pad.scale = (sx, sy, 1)
-    pad.data.materials.append(cushion)
-    bv = pad.modifiers.new("bevel", "BEVEL")
-    bv.width = 0.03
-    bv.segments = 6
-    bpy.ops.object.shade_smooth()
-    if front_only:
-        # Only the half of the rim nearest the camera: everything else is a holdout.
-        pad.data.materials[0] = hold
-        me = rim.data
-        me.materials.append(hold)
-        for p in me.polygons:
-            c = p.center
-            if c.y > -0.04:                         # back half of the rim
-                p.material_index = 1
-    shadow_catcher((0, 0, 0), 0.9)
+
+    A, B, SEG = 0.40, 0.27, 14
+    tau = 2 * math.pi
+
+    def path(t):                                        # rounded rectangle
+        c, s_ = math.cos(t), math.sin(t)
+        e = 2 / 2.7
+        return Vector((A * math.copysign(abs(c) ** e, c), B * math.copysign(abs(s_) ** e, s_), 0))
+
+    def rim_r(t):
+        front = max(0.0, -math.sin(t)) ** 1.5
+        base = 0.112 - 0.034 * front                    # low entrance in front
+        seam = abs(math.sin(t * SEG / 2 + math.pi / 2))
+        return base * (0.86 + 0.14 * seam ** 0.45)      # puffy between stitches
+
+    def rim(u, v, grow=0.0):
+        t = u * tau
+        p = path(t)
+        d = (path(t + 0.01) - path(t - 0.01)).normalized()
+        out = Vector((d.y, -d.x, 0))
+        r = rim_r(t) + grow
+        phi = v * tau
+        return p + out * (r * 0.95 * math.cos(phi)) + Vector((0, 0, rim_r(t) * 0.98 + r * math.sin(phi)))
+
+    ring = mesh_grid("rim", rim, 336, 40, coral)
+    others = []
+
+    # Piping along the top of the rim.
+    def pipe(u, v):
+        t = u * tau
+        top = rim(u, 0.25)
+        d = (path(t + 0.01) - path(t - 0.01)).normalized()
+        out = Vector((d.y, -d.x, 0))
+        return top + out * (0.006 * math.cos(v * tau)) + Vector((0, 0, 0.006 * math.sin(v * tau) + 0.002))
+    cord = mesh_grid("piping", pipe, 336, 10, piping)
+
+    # Cushion: a soft domed pad.
+    def pad(u, v):
+        p = path(u * tau) * (v * 0.93)
+        return Vector((p.x, p.y, 0.055 + 0.03 * (1 - v ** 3) + 0.006 * math.sin(p.x * 22) * math.sin(p.y * 25)))
+    others.append(mesh_grid("cushion", pad, 120, 40, fleece, wrap_v=False))
+
+    # Paw prints stitched on the front: one big pad and four toes each.
+    def stick(u, v, su, sv, rot=0.0):
+        c = rim(u, v)
+        du = (rim(u + 0.002, v) - rim(u - 0.002, v)).normalized()
+        dv = (rim(u, v + 0.01) - rim(u, v - 0.01)).normalized()
+        n = du.cross(dv).normalized()
+        if n.y > 0:
+            n = -n
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1)
+        o = bpy.context.active_object
+        from mathutils import Matrix
+        m = Matrix((du, dv, n)).transposed().to_4x4()
+        m.translation = c
+        o.matrix_world = m @ Matrix.Rotation(rot, 4, "Z") @ Matrix.Diagonal((su, sv, 0.0055, 1))
+        o.data.materials.append(patch)
+        bpy.ops.object.shade_smooth()
+        return o
+    prints = []
+    for k in (-3, -1, 1, 3):
+        u = 0.75 + k / (2 * SEG) * 1.0
+        v = 0.055                                       # on the near face, toward us
+        per = 0.0245 / (tau * 0.36)                     # about one toe's width along u
+        sgn = 1 if rim(u, v + 0.01).z > rim(u, v).z else -1
+        prints.append(stick(u, v - 0.02 * sgn, 0.0185, 0.0145))
+        for i, (a, h) in enumerate(((-1.25, 0.045), (-0.45, 0.078), (0.45, 0.078), (1.25, 0.045))):
+            prints.append(stick(u + a * per * 0.72, v + h * 0.75 * sgn, 0.0072, 0.0092))
+
+    if layer != "all":
+        # Only one layer is wanted: everything else becomes a holdout.
+        for o in others:
+            o.data.materials[0] = hold
+        if layer == "blanket":
+            for o in (ring, cord):
+                o.data.materials[0] = hold
+            for o in prints:
+                o.hide_render = True
+        else:
+            for o in (ring, cord):
+                o.data.materials.append(hold)
+                for p in o.data.polygons:
+                    if p.center.y > -0.10:
+                        p.material_index = 1
+    if layer == "blanket":
+        # Draped over her back half: a soft mound that sags to a wavy hem.
+        def drape(u, v):
+            x = -0.02 + 0.37 * u
+            y = -0.28 + 0.47 * v
+            lump = math.sin(math.pi * min(1, 0.10 + 0.9 * u) ** 0.8) ** 0.55 * math.sin(math.pi * (0.06 + 0.88 * v)) ** 0.6
+            fold = 0.007 * math.sin(v * 17 + u * 6) + 0.005 * math.sin(u * 23 - v * 5)
+            hem = 0.018 * math.sin(v * 13 + 0.6) * (1 - u)
+            return Vector((x + hem, y, 0.085 + 0.175 * lump + fold))
+        cloth = mesh_grid("blanket", drape, 120, 120, teal, wrap_u=False, wrap_v=False)
+        at = cloth.data.attributes.new("stripe", "FLOAT", "POINT")
+        for i in range(120):
+            for j in range(120):
+                at.data[i * 120 + j].value = i / 119
+        sol = cloth.modifiers.new("thick", "SOLIDIFY")
+        sol.thickness = 0.012
+        for o in (ring, cord):                          # the rim may hide it only in front
+            o.hide_render = True
+    if layer == "all":
+        shadow_catcher((0, 0, 0), 0.9)
     lights((0, 0, 0.05), 0.9)
-    res = (900, 520)
-    camera((0, 0, 0.06), 0.95, res)
+    for o in bpy.data.objects:
+        if o.type == "LIGHT":
+            o.data.energy *= 0.62
+    res = (1000, 620)
+    camera((0, 0, 0.09), 1.0, res)
     return res
 
 
@@ -355,11 +498,13 @@ def main():
         render(OUT / "mouse.png")
         meta["mouse"] = {"file": "mouse.png", "size": list(res)}
     if ONLY in (None, "bed"):
-        res = bed(False)
+        res = bed("all")
         render(OUT / "bed.png")
-        bed(True)
+        bed("blanket")
+        render(OUT / "bed_blanket.png")
+        bed("front")
         render(OUT / "bed_front.png")
-        meta["bed"] = {"file": "bed.png", "front": "bed_front.png", "size": list(res)}
+        meta["bed"] = {"file": "bed.png", "blanket": "bed_blanket.png", "front": "bed_front.png", "size": list(res)}
     meta_path.write_text(json.dumps(meta, indent=1) + "\n")
     print("props.json written")
 

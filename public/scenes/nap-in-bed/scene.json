@@ -4,8 +4,10 @@
   "weight": 3,
   "duration": 90,
   "layers": [
-    { "type": "bed", "anchor": "right", "x": 140, "bottom": 2, "height": 120 },
-    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 196, "bottom": 10, "height": 132, "fadeEdge": 0.22, "cropBottom": 0.2 },
-    { "type": "bed-front", "anchor": "right", "x": 140, "bottom": 2, "height": 120 }
+    { "type": "bed", "anchor": "right", "x": 90, "bottom": 0, "height": 160 },
+    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 1, 0.6] },
+    { "type": "bed-blanket", "anchor": "right", "x": 58, "bottom": 0, "height": 168, "crop": [0, 0, 1, 0.63] },
+    { "type": "bed-front", "anchor": "right", "x": 90, "bottom": 0, "height": 160 },
+    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 0.31, 0.6] }
   ]
 }

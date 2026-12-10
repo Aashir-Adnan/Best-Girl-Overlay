@@ -1,10 +1,17 @@
 {
   "sources": {
     "torso": "footage/src/img10.jpg",
-    "head": "footage/src/img03.jpg",
+    "heads": {
+      "front": "footage/src/img03.jpg",
+      "down": "footage/src/img12.jpg",
+      "side": "footage/src/img14.jpg",
+      "side-down": "footage/src/img15.jpg",
+      "side-up": "footage/src/img04.jpg",
+      "up": "footage/src/img24.jpg"
+    },
     "legs": "footage/src/img24.jpg (right foreleg, mirrored for the left)"
   },
-  "top": -53.44999999999999,
+  "top": -54.579999999999984,
   "bodyBottom": 447.0,
   "width": 261.0,
   "height": 447.0,
@@ -13,21 +20,9 @@
     "body",
     "leg_l",
     "leg_r",
-    "chest",
-    "head"
+    "chest"
   ],
   "parts": {
-    "head": {
-      "file": "head.png",
-      "x": 115.05,
-      "y": -53.44999999999999,
-      "w": 143,
-      "h": 225,
-      "neck": [
-        186.0,
-        158.0
-      ]
-    },
     "body": {
       "file": "body.png",
       "x": 2.0,
@@ -71,6 +66,66 @@
         213.0,
         410.5
       ]
+    }
+  },
+  "neck": [
+    186.0,
+    172.0
+  ],
+  "heads": {
+    "front": {
+      "file": "head-front.png",
+      "x": 113.89,
+      "y": -53.83500000000001,
+      "w": 144,
+      "h": 228,
+      "yaw": 0,
+      "pitch": 0
+    },
+    "down": {
+      "file": "head-down.png",
+      "x": 119.39999999999999,
+      "y": -43.60000000000002,
+      "w": 123,
+      "h": 223,
+      "yaw": 0,
+      "pitch": -32
+    },
+    "side": {
+      "file": "head-side.png",
+      "x": 37.120000000000005,
+      "y": -54.579999999999984,
+      "w": 212,
+      "h": 239,
+      "yaw": -62,
+      "pitch": 0
+    },
+    "side-down": {
+      "file": "head-side-down.png",
+      "x": 63.75999999999999,
+      "y": -42.03999999999999,
+      "w": 171,
+      "h": 235,
+      "yaw": -48,
+      "pitch": -30
+    },
+    "side-up": {
+      "file": "head-side-up.png",
+      "x": 67.07000000000001,
+      "y": -15.439999999999998,
+      "w": 235,
+      "h": 199,
+      "yaw": -55,
+      "pitch": 28
+    },
+    "up": {
+      "file": "head-up.png",
+      "x": 46.35000000000002,
+      "y": 2.6000000000000227,
+      "w": 208,
+      "h": 203,
+      "yaw": -34,
+      "pitch": 58
     }
   }
 }
