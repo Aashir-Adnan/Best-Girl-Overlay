@@ -19,7 +19,7 @@ pub fn open(app: &AppHandle) {
     std::thread::spawn(move || {
         let made = WebviewWindowBuilder::new(&app, "panel", WebviewUrl::App("panel.html".into()))
             .title("Paw Overlay")
-            .inner_size(360.0, 500.0)
+            .inner_size(360.0, 575.0)
             .resizable(false)
             .maximizable(false)
             .center()

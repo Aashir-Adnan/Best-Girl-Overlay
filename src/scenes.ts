@@ -146,8 +146,9 @@ export function setPlaying(scene: Scene, on: boolean) {
   }
 }
 
-export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number, alpha: number, b: Builtins) {
-  const H = innerHeight, s = H / 280;
+/** H: height of the strip she's drawn in. */
+export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, H: number, t: number, alpha: number, b: Builtins) {
+  const s = H / 280;
   for (const l of scene.layers) {
     const h = l.height * s;
     let src: CanvasImageSource | null = null, w = 0;

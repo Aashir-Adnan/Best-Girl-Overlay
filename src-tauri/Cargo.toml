@@ -1,6 +1,6 @@
 [package]
 name = "paw-overlay"
-version = "0.1.3"
+version = "0.1.4"
 description = "Desktop overlay: my dog types and mouses along with me"
 authors = ["Aashir Adnan"]
 edition = "2021"

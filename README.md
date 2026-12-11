@@ -41,12 +41,15 @@ Windows may warn about an unknown app, because it isn't code-signed: choose
 **More info**, then **Run anyway**. On Linux with Wayland, she needs one extra
 permission to see your keyboard. The [install guide](docs/INSTALL.md) covers both.
 
-## Start, stop, private mode
+## Start, stop, size, private mode
 
-<img align="right" src="docs/media/app-window.png" width="230" alt="The app window, with her face, a private mode switch and a Stop button.">
+<img align="right" src="docs/media/app-window.png" width="230" alt="The app window, with her face, a private mode switch, a size slider and a Stop button.">
 
 Opening the app starts her and shows this window. Close it and she stays; open
 the app again to get it back. **Stop** closes her completely.
+
+**Size** makes her, her keyboard and her bed smaller or bigger, from half to
+double. She changes as you drag.
 
 **Private mode** is for passwords and screen sharing. She sleeps, and the app
 stops reading your keyboard and mouse until you switch it off. On Windows and

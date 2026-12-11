@@ -38,7 +38,7 @@ add your own for the same trigger, one is picked at random (weighted).
 ```
 
 Layers draw in order, back to front. Sizes and offsets are in pixels for a
-280 px tall strip, and scale with it.
+280 px tall strip (100% size), and scale with the size set in the app.
 
 | Field | Meaning |
 |---|---|

@@ -3,9 +3,9 @@
 Get the files from the [latest release](https://github.com/Aashir-Adnan/Best-Girl-Overlay/releases/latest).
 
 Paw Overlay is an ordinary app. Open it from your app menu and she appears, with
-a small window for private mode, starting at login and **Stop**. Close that
-window and she stays; open the app again to get it back. The tray icon has the
-same choices.
+a small window for private mode, her size, starting at login and **Stop**. Close
+that window and she stays; open the app again to get it back. The tray icon has
+private mode, Hide and Stop.
 
 ## Windows 10 and 11
 
@@ -50,6 +50,8 @@ rather not, use an X11 session, where no group is needed. To force a method, set
 - **Hyprland**: add the window rule and key bind from
   [`packaging/linux/hyprland.lua`](../packaging/linux/hyprland.lua). To start her at login, add
   `hl.on("hyprland.start", function() hl.exec_cmd("paw-overlay --at-login") end)`.
+  Set up before v0.1.4? Change the rule's `size` from `"280"` to `"560"`, or she
+  can't grow past 100%.
 - The tray menu needs a tray (GNOME: the AppIndicator extension).
 
 ## Private mode

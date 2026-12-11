@@ -2,6 +2,7 @@ mod cursor;
 mod input;
 mod panel;
 mod private;
+mod size;
 
 use private::Private;
 use std::sync::Arc;
@@ -9,8 +10,9 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, PhysicalPosition, PhysicalSize};
 
-/// Height of the overlay strip along the bottom of the screen.
-const STRIP_HEIGHT: u32 = 280;
+/// Height of the overlay window along the bottom of the screen: room for her at
+/// the largest size. At 100% she uses the lowest 280 px.
+const STRIP_HEIGHT: u32 = 280 * size::MAX / 100;
 
 #[derive(serde::Serialize)]
 struct UserScene {
@@ -79,6 +81,8 @@ pub fn run() {
             user_scenes,
             private::is_private,
             private::set_private,
+            size::size,
+            size::set_size,
             panel::stop,
             panel::starts_at_login,
             panel::set_starts_at_login,

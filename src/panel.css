@@ -12,10 +12,13 @@ p { margin: 0 0 14px; color: var(--dim); min-height: 1.4em; }
 label { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
 label[hidden] { display: none; }
 small { display: block; color: var(--dim); font-size: 13px; }
-input { appearance: none; flex: none; width: 42px; height: 24px; margin: 0; border-radius: 12px; background: var(--dim); position: relative; transition: background .15s; }
-input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
-input:checked { background: var(--teal); }
-input:checked::after { left: 21px; }
+input[type=checkbox] { appearance: none; flex: none; width: 42px; height: 24px; margin: 0; border-radius: 12px; background: var(--dim); position: relative; transition: background .15s; }
+input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+input[type=checkbox]:checked { background: var(--teal); }
+input[type=checkbox]:checked::after { left: 21px; }
+.slider { flex-wrap: wrap; gap: 8px 16px; }
+.slider input { width: 100%; margin: 0; accent-color: var(--teal); }
+output { color: var(--dim); font-variant-numeric: tabular-nums; }
 button { width: 100%; margin-top: 8px; padding: 11px; border: 0; border-radius: 10px; background: var(--coral); color: #fff; font: inherit; font-weight: 600; }
 button:hover { filter: brightness(1.08); }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }

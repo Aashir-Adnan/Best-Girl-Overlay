@@ -9,6 +9,7 @@ const IDLE_AFTER_MS = 8_000;   // no input for this long -> an idle scene
 const PAW_DOWN_MS = 110;       // how long a paw presses per key
 const PAW_HOLD_MS = 450;       // paw stays on its key this long, then goes home
 const FADE_MS = 350;           // cross-fade between typing and scenes
+const STRIP = 280;             // height of everything she does, in px at 100 %
 const KB_W = 190;              // keyboard width at a 280 px strip
 // Pixels per metre in the mouse render vs the keyboard render (both cameras
 // frame their prop with the same margin; see tools/props/build_props.py).
@@ -31,9 +32,10 @@ const down = new Map<KeyInfo, number>();     // key -> pressed until
 let headTilt = 0, headBob = 0, lean = 0;
 let mouseX = 0, mouseY = 0;                  // smoothed mouse offset, -1..1
 let lastMouse = -1e9, lastInput = performance.now();
-// Cursor in window px (above the strip is negative y). The app reports it; where
-// the desktop won't say (some Wayland ones), mouse movement is added up instead.
-let cursor = { x: innerWidth / 2, y: 0 };
+// Cursor in px, y measured from the bottom of the window (up is negative). The app
+// reports it; where the desktop won't say (some Wayland ones), mouse movement is
+// added up instead.
+let cursor = { x: innerWidth / 2, y: -STRIP };
 let cursorKnown = false, lastFrame = performance.now();
 let privateMode = false;                     // she sleeps and ignores everything
 let pendingKeys: [number, number][] = [];
@@ -58,13 +60,25 @@ function playTrigger(trigger: Trigger, now: number): boolean {
   return true;
 }
 
+let percent = 100;                           // her size, set in the app window
+let stageH = STRIP;                          // height of the canvas, which sits at the window's bottom
+
 function resize() {
   const dpr = window.devicePixelRatio || 1;
+  stageH = Math.round(Math.min((STRIP * percent) / 100, innerHeight));
+  canvas.style.height = `${stageH}px`;
   canvas.width = innerWidth * dpr;
-  canvas.height = innerHeight * dpr;
+  canvas.height = stageH * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 addEventListener("resize", resize);
+
+function setSize(to: number) {
+  percent = to;
+  resize();
+  pawL.pos = pawR.pos = pawL.target = pawR.target = null;   // they were in the old size's px
+  render(performance.now());                // resizing cleared the canvas
+}
 
 function setPrivate(on: boolean) {
   privateMode = on;
@@ -90,7 +104,7 @@ function onInput(s: InputSnap) {
   if (s.clicks || s.dx || s.dy) lastMouse = now;
   if (s.clicks) { pawL.pressUntil = now + PAW_DOWN_MS; pawL.lastActive = -1e9; }   // paw goes to the mouse, not a key
   if (!cursorKnown) {
-    cursor = { x: clamp(cursor.x + s.dx, 0, innerWidth), y: clamp(cursor.y + s.dy, innerHeight - screen.height, innerHeight) };
+    cursor = { x: clamp(cursor.x + s.dx, 0, innerWidth), y: clamp(cursor.y + s.dy, -screen.height, 0) };
   }
   mouseX = clamp(mouseX + s.dx / 400, -1, 1);
   mouseY = clamp(mouseY + s.dy / 400, -1, 1);
@@ -184,7 +198,7 @@ function drawTyping(now: number, H: number, s: number) {
   // Eyes are a head's height above the neck joint.
   const eye = { x: sc.ox + r.neck[0] * sc.scale, y: sc.oy + (r.neck[1] - 120) * sc.scale };
   const room = (cursor.x < eye.x ? eye.x : innerWidth - eye.x) / s;
-  gaze.update((cursor.x - eye.x) / s, (cursor.y - eye.y) / s, room, now, Math.min(0.1, (now - lastFrame) / 1000));
+  gaze.update((cursor.x - eye.x) / s, (cursor.y + H - eye.y) / s, room, now, Math.min(0.1, (now - lastFrame) / 1000));
   lastFrame = now;
 
   const clicked = mouseActive && now < pawL.pressUntil;
@@ -200,16 +214,16 @@ function drawTyping(now: number, H: number, s: number) {
 }
 
 function drawShow(v: Show, now: number, alpha: number) {
-  const H = innerHeight, s = H / 280;
+  const H = stageH, s = H / STRIP;
   ctx.save();
   ctx.globalAlpha = alpha;
   if (v.kind === "typing") drawTyping(now, H, s);
-  else if (props) drawScene(ctx, v.scene, (now - v.since) / 1000, alpha, { bed: props.bed.img, bedFront: props.bed.frontImg, blanket: props.bed.blanketImg });
+  else if (props) drawScene(ctx, v.scene, H, (now - v.since) / 1000, alpha, { bed: props.bed.img, bedFront: props.bed.frontImg, blanket: props.bed.blanketImg });
   ctx.restore();
 }
 
 function render(now: number) {
-  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  ctx.clearRect(0, 0, innerWidth, stageH);
   if (fading) {
     const a = (now - fading.at) / FADE_MS;
     if (a >= 1) fading = null;
@@ -242,24 +256,27 @@ async function main() {
       return [13 / 15, 0.5];
     };
     addEventListener("keydown", (e) => onInput({ clicks: 0, dx: 0, dy: 0, keys: [pos(e.key)] }));
-    addEventListener("mousemove", (e) => { cursorKnown = true; cursor = { x: e.clientX, y: e.clientY }; });
+    addEventListener("mousemove", (e) => { cursorKnown = true; cursor = { x: e.clientX, y: e.clientY - innerHeight }; });
     addEventListener("mousemove", (e) => onInput({ clicks: 0, dx: e.movementX, dy: e.movementY }));
     addEventListener("mousedown", () => onInput({ clicks: 1, dx: 0, dy: 0 }));
     document.body.style.background = "#556";
     (window as unknown as { paw: object }).paw = {
       idleNow: () => { lastInput = -1e9; },
       private: setPrivate,
-      look: (x: number, y: number) => { cursorKnown = true; cursor = { x, y }; },
+      look: (x: number, y: number) => { cursorKnown = true; cursor = { x, y: y - innerHeight }; },
+      size: setSize,
     };
     requestAnimationFrame(frame);
     return;
   }
   await listen<InputSnap>("input", (e) => onInput(e.payload));
-  await listen<{ x: number; y: number }>("cursor", (e) => { cursorKnown = true; cursor = e.payload; });
+  await listen<{ x: number; y: number }>("cursor", (e) => { cursorKnown = true; cursor = { x: e.payload.x, y: e.payload.y - innerHeight }; });
   await listen<{ ok: boolean; message: string }>("input-status", (e) => {
     hint.textContent = `She can't see your keyboard and mouse: ${e.payload.message}`;
     hint.style.display = e.payload.ok ? "none" : "block";
   });
+  await listen<number>("size", (e) => setSize(e.payload));
+  setSize(await invoke<number>("size"));
   await listen<boolean>("private", (e) => setPrivate(e.payload));
   if (await invoke<boolean>("is_private")) setPrivate(true);
   requestAnimationFrame(frame);
