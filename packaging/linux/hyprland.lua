@@ -14,7 +14,7 @@ hl.window_rule({
     border_size      = 0,
     rounding         = 0,
     opacity          = "1.0 override",
-    size             = { "monitor_w", "560" },  -- room for her at 200 %
+    size             = { "monitor_w", "576" },  -- room for her at 200 %
     move             = { "0", "monitor_h-window_h" },
 })
 

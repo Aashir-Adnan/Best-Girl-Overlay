@@ -46,6 +46,9 @@ export interface SceneDef {
   /** Seconds. Idle scenes: switch to another idle scene after this (omit to
    *  stay until you're back). Wake/start scenes: how long they play (default 1.5). */
   duration?: number;
+  /** [side, bottom] px kept free at the screen's edges. Unlike the layers'
+   *  offsets this doesn't grow with her size, so she stays in the corner. */
+  margin?: [number, number];
   layers: LayerDef[];
 }
 
@@ -146,9 +149,9 @@ export function setPlaying(scene: Scene, on: boolean) {
   }
 }
 
-/** H: height of the strip she's drawn in. */
-export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, H: number, t: number, alpha: number, b: Builtins) {
-  const s = H / 280;
+/** H: height of the strip she's drawn in. s: her size, 1 = 100 %. */
+export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, H: number, s: number, t: number, alpha: number, b: Builtins) {
+  const [side, under] = scene.margin ?? [0, 0];
   for (const l of scene.layers) {
     const h = l.height * s;
     let src: CanvasImageSource | null = null, w = 0;
@@ -164,8 +167,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, H: number
     }
     const anchor = l.anchor ?? "right";
     const off = (l.x ?? 0) * s;
-    const x = anchor === "left" ? off : anchor === "center" ? innerWidth / 2 - w / 2 + off : innerWidth - off - w;
-    const bottom = H - (l.bottom ?? 0) * s;
+    const x = anchor === "left" ? side + off : anchor === "center" ? innerWidth / 2 - w / 2 + off : innerWidth - side - off - w;
+    const bottom = H - under - (l.bottom ?? 0) * s;
     ctx.save();
     ctx.globalAlpha = alpha * (l.opacity ?? 1);
     if (l.rotate) {

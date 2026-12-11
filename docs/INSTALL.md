@@ -50,7 +50,7 @@ rather not, use an X11 session, where no group is needed. To force a method, set
 - **Hyprland**: add the window rule and key bind from
   [`packaging/linux/hyprland.lua`](../packaging/linux/hyprland.lua). To start her at login, add
   `hl.on("hyprland.start", function() hl.exec_cmd("paw-overlay --at-login") end)`.
-  Set up before v0.1.4? Change the rule's `size` from `"280"` to `"560"`, or she
+  Set up before v0.1.5? Change the rule's `size` from `"280"` to `"576"`, or she
   can't grow past 100%.
 - The tray menu needs a tray (GNOME: the AppIndicator extension).
 

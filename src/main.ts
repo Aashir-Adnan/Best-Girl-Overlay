@@ -10,7 +10,10 @@ const PAW_DOWN_MS = 110;       // how long a paw presses per key
 const PAW_HOLD_MS = 450;       // paw stays on its key this long, then goes home
 const FADE_MS = 350;           // cross-fade between typing and scenes
 const STRIP = 280;             // height of everything she does, in px at 100 %
-const KB_W = 190;              // keyboard width at a 280 px strip
+const PADDING = 16;            // px between her things and the screen's corner, the same at every size
+const KB_W = 190;              // keyboard width at 100 %
+const KB_GAP = { right: 33 / 1071, bottom: 77 / 338 };   // empty edge around the keyboard in its picture
+const HER_H = 218;             // px at 100 % from the top of her strip to the keyboard
 // Pixels per metre in the mouse render vs the keyboard render (both cameras
 // frame their prop with the same margin; see tools/props/build_props.py).
 const MOUSE_VS_KB = (260 / (0.085 * 1.12)) / (1100 / ((15 * 0.01905 + 0.022) * 1.12));
@@ -61,11 +64,11 @@ function playTrigger(trigger: Trigger, now: number): boolean {
 }
 
 let percent = 100;                           // her size, set in the app window
-let stageH = STRIP;                          // height of the canvas, which sits at the window's bottom
+let stageH = STRIP + PADDING;                // height of the canvas, which sits at the window's bottom
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
-  stageH = Math.round(Math.min((STRIP * percent) / 100, innerHeight));
+  stageH = Math.round(Math.min((STRIP * percent) / 100 + PADDING, innerHeight));
   canvas.style.height = `${stageH}px`;
   canvas.width = innerWidth * dpr;
   canvas.height = stageH * dpr;
@@ -131,8 +134,9 @@ function drawTyping(now: number, H: number, s: number) {
   if (!rig || !props || !kbv || !gaze) return;
   const r = rig;
   kbv.scale = (KB_W * s) / props.keyboard.size[0];
-  kbv.x = innerWidth - 150 * s - kbv.w;
-  kbv.y = H - kbv.h - 2 * s;
+  // Its visible corner stays put in the screen's corner, whatever her size.
+  kbv.x = innerWidth - PADDING - kbv.w * (1 - KB_GAP.right);
+  kbv.y = H - PADDING - kbv.h * (1 - KB_GAP.bottom);
 
   // Home keys: J under her right paw (viewer's left leg), F under her left.
   const homeL = kbv.keyCenter(kbv.nearest(7.5 / 15, 0.5));     // J
@@ -156,12 +160,12 @@ function drawTyping(now: number, H: number, s: number) {
   pendingKeys = [];
   for (const [k, until] of down) if (now > until) down.delete(k);
 
-  // Her scale: ears just inside the top of the strip, and the keyboard's far
-  // edge right below her chest, so only a little foreleg shows above it.
+  // Her scale: ears just inside the top of the strip. The keyboard's far edge is
+  // right below her chest, so only a little foreleg shows above it.
   const L = r.parts.leg_l, R = r.parts.leg_r;
   const sc: RigScene = { rig: r, scale: 1, ox: 0, oy: 0, headTilt, headBob };
-  sc.scale = kbv.y / (r.deskY - r.top);
-  sc.oy = 4 * s - r.top * sc.scale;
+  sc.scale = (HER_H * s) / (r.deskY - r.top);
+  sc.oy = kbv.y + 4 * s - r.deskY * sc.scale;
   const hingeMid = (L.pivot![0] + R.pivot![0]) / 2;
 
   // Mouse: on her right, which is our left, pointing away from her. It sits
@@ -214,11 +218,11 @@ function drawTyping(now: number, H: number, s: number) {
 }
 
 function drawShow(v: Show, now: number, alpha: number) {
-  const H = stageH, s = H / STRIP;
+  const H = stageH, s = (H - PADDING) / STRIP;
   ctx.save();
   ctx.globalAlpha = alpha;
   if (v.kind === "typing") drawTyping(now, H, s);
-  else if (props) drawScene(ctx, v.scene, H, (now - v.since) / 1000, alpha, { bed: props.bed.img, bedFront: props.bed.frontImg, blanket: props.bed.blanketImg });
+  else if (props) drawScene(ctx, v.scene, H, s, (now - v.since) / 1000, alpha, { bed: props.bed.img, bedFront: props.bed.frontImg, blanket: props.bed.blanketImg });
   ctx.restore();
 }
 

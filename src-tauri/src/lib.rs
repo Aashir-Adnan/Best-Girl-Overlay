@@ -11,8 +11,8 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, PhysicalPosition, PhysicalSize};
 
 /// Height of the overlay window along the bottom of the screen: room for her at
-/// the largest size. At 100% she uses the lowest 280 px.
-const STRIP_HEIGHT: u32 = 280 * size::MAX / 100;
+/// the largest size. At 100% she uses 280 px, plus 16 px of padding.
+const STRIP_HEIGHT: u32 = 280 * size::MAX / 100 + 16;
 
 #[derive(serde::Serialize)]
 struct UserScene {

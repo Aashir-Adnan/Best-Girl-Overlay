@@ -27,12 +27,13 @@ add your own for the same trigger, one is picked at random (weighted).
 {
   "name": "Nap in her bed",
   "triggers": ["idle"],
+  "margin": [16, 16],
   "layers": [
-    { "type": "bed",         "anchor": "right", "x": 90,  "bottom": 0,   "height": 160 },
-    { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 1, 0.6] },
-    { "type": "bed-blanket", "anchor": "right", "x": 58,  "bottom": 0,   "height": 168, "crop": [0, 0, 1, 0.63] },
-    { "type": "bed-front",   "anchor": "right", "x": 90,  "bottom": 0,   "height": 160 },
-    { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 0.31, 0.6] }
+    { "type": "bed",         "anchor": "right", "x": -10, "bottom": -18, "height": 160 },
+    { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 34,  "bottom": -60, "height": 215, "crop": [0, 0, 1, 0.6] },
+    { "type": "bed-blanket", "anchor": "right", "x": -42, "bottom": -18, "height": 168, "crop": [0, 0, 1, 0.63] },
+    { "type": "bed-front",   "anchor": "right", "x": -10, "bottom": -18, "height": 160 },
+    { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 34,  "bottom": -60, "height": 215, "crop": [0, 0, 0.31, 0.6] }
   ]
 }
 ```
@@ -55,6 +56,10 @@ Layers draw in order, back to front. Sizes and offsets are in pixels for a
 | `rotate` | turn the layer, degrees clockwise |
 
 `weight` (default 1) is the relative chance among scenes with the same trigger.
+
+`margin` is `[side, bottom]` in pixels, kept free at the screen's edges. It stays
+the same at every size, so the scene keeps to its corner; `x` and `bottom` grow
+with her. They can be negative, to hide the empty edge around a picture.
 
 ## Adding a video of her
 

@@ -1,11 +1,12 @@
 {
   "name": "Nap in her bed",
   "triggers": ["idle"],
+  "margin": [16, 16],
   "layers": [
-    { "type": "bed", "anchor": "right", "x": 90, "bottom": 0, "height": 160 },
-    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 1, 0.6] },
-    { "type": "bed-blanket", "anchor": "right", "x": 58, "bottom": 0, "height": 168, "crop": [0, 0, 1, 0.63] },
-    { "type": "bed-front", "anchor": "right", "x": 90, "bottom": 0, "height": 160 },
-    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 0.31, 0.6] }
+    { "type": "bed", "anchor": "right", "x": -10, "bottom": -18, "height": 160 },
+    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 34, "bottom": -60, "height": 215, "crop": [0, 0, 1, 0.6] },
+    { "type": "bed-blanket", "anchor": "right", "x": -42, "bottom": -18, "height": 168, "crop": [0, 0, 1, 0.63] },
+    { "type": "bed-front", "anchor": "right", "x": -10, "bottom": -18, "height": 160 },
+    { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 34, "bottom": -60, "height": 215, "crop": [0, 0, 0.31, 0.6] }
   ]
 }

@@ -2,7 +2,8 @@
   "name": "Hello again",
   "triggers": ["wake"],
   "duration": 1.8,
+  "margin": [16, 0],
   "layers": [
-    { "type": "image", "src": "face.png", "anchor": "right", "x": 110, "bottom": 0, "height": 220, "flip": true }
+    { "type": "image", "src": "face.png", "anchor": "right", "x": 0, "bottom": 0, "height": 220, "flip": true }
   ]
 }
