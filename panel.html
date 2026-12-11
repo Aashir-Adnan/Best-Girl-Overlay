@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Paw Overlay</title>
+    <link rel="stylesheet" href="/src/panel.css" />
+    <script type="module" src="/src/panel.ts" defer></script>
+  </head>
+  <body>
+    <header><img src="/scenes/wake-hello/face.png" alt="" /></header>
+    <main>
+      <h1 id="title">She's up</h1>
+      <p id="status" aria-live="polite"></p>
+      <label><span>Private mode<small>She sleeps and stops watching your keyboard and mouse</small></span>
+        <input type="checkbox" role="switch" id="private" /></label>
+      <label id="login-row" hidden><span>Start when I log in</span>
+        <input type="checkbox" role="switch" id="login" /></label>
+      <button id="stop">Stop</button>
+      <p class="note">You can close this window and she'll stay. Open the app again to get back here.</p>
+    </main>
+  </body>
+</html>

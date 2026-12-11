@@ -10,6 +10,8 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // index.html is the overlay, panel.html the app window
+  build: { rollupOptions: { input: ["index.html", "panel.html"] } },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

@@ -18,5 +18,8 @@ hl.window_rule({
     move             = { "0", "monitor_h-window_h" },
 })
 
+-- The app's own window (private mode, Stop).
+hl.window_rule({ match = { title = "Paw Overlay" }, float = true, size = { "360", "430" }, center = true })
+
 -- Private mode on/off: she sleeps and stops listening to keyboard and mouse.
 hl.bind("CTRL + ALT + P", hl.dsp.exec_cmd("paw-overlay --private"))

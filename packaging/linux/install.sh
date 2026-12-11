@@ -2,8 +2,7 @@
 # Installs Paw Overlay for the current user on any Linux distribution.
 #
 #   ./install.sh [Paw-Overlay.AppImage]   install (default: the AppImage next to
-#                                         this script, else the latest release
-#                                         through the GitHub CLI)
+#                                         this script, else the latest release)
 #   ./install.sh --uninstall
 set -euo pipefail
 
@@ -11,10 +10,14 @@ BIN=$HOME/.local/bin/paw-overlay
 APP=$HOME/.local/share/paw-overlay
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 DESKTOP=$DATA/applications/paw-overlay.desktop
-AUTOSTART=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/paw-overlay.desktop
+AUTOSTART=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
+ICON=$DATA/icons/hicolor/128x128/apps/paw-overlay.png
+REPO=Aashir-Adnan/Best-Girl-Overlay
 
 if [[ ${1:-} == --uninstall ]]; then
-  rm -f "$BIN" "$APP/paw-overlay.AppImage" "$DESKTOP" "$AUTOSTART"
+  [[ -x $BIN ]] && "$BIN" --stop >/dev/null 2>&1 || true
+  rm -f "$BIN" "$APP/paw-overlay.AppImage" "$DESKTOP" "$ICON"
+  grep -lsF "$APP/" "$AUTOSTART"/*.desktop | xargs -r rm -f   # "Start when I log in"
   rmdir "$APP" 2>/dev/null || true
   echo "Removed. If you added yourself to the input group for this, undo it with:"
   echo "  sudo gpasswd -d $USER input"
@@ -35,16 +38,17 @@ if [[ -z $image ]]; then
   image=$(find "$here" -maxdepth 1 -name "*_$arch.AppImage" | sort -V | tail -1)
 fi
 if [[ -z $image ]]; then
-  command -v gh >/dev/null || {
-    echo "Put the .AppImage next to this script, or install the GitHub CLI and run 'gh auth login'." >&2
-    exit 1
-  }
+  echo "Downloading the latest release..."
+  url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" |
+    grep -o "https://[^\"]*_$arch\.AppImage" | head -1) || true
+  [[ -n $url ]] || { echo "Couldn't find a download. Put the .AppImage next to this script instead." >&2; exit 1; }
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  gh release download --repo Aashir-Adnan/Best-Girl-Overlay --pattern "*_$arch.AppImage" --dir "$tmp"
-  image=$(find "$tmp" -name '*.AppImage')
+  image=$tmp/paw-overlay.AppImage
+  curl -fL --progress-bar -o "$image" "$url"
 fi
 
+[[ -x $BIN ]] && "$BIN" --stop >/dev/null 2>&1 || true   # replacing a running copy
 install -Dm755 "$image" "$APP/paw-overlay.AppImage"
 mkdir -p "$(dirname "$BIN")" "$(dirname "$DESKTOP")"
 cat > "$BIN" <<WRAP
@@ -54,25 +58,31 @@ command -v fusermount3 >/dev/null || command -v fusermount >/dev/null || export 
 exec "$APP/paw-overlay.AppImage" "\$@"
 WRAP
 chmod +x "$BIN"
+# The icon is inside the AppImage.
+unpack=$(mktemp -d)
+(cd "$unpack" && "$APP/paw-overlay.AppImage" --appimage-extract 'usr/share/icons/hicolor/128x128/apps/*' >/dev/null 2>&1) || true
+find "$unpack" -name '*.png' -exec install -Dm644 {} "$ICON" \; -quit
+rm -rf "$unpack"
 cat > "$DESKTOP" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=Paw Overlay
 Comment=My dog types along with me
 Exec=$BIN
+Icon=$ICON
 Categories=Amusement;
-Actions=private;
+Actions=private;stop;
 
 [Desktop Action private]
 Name=Private mode on/off
 Exec=$BIN --private
-ENTRY
-echo "Installed. Start it from your app menu, or run: $BIN"
 
-if ask "Start it when you log in?"; then
-  mkdir -p "$(dirname "$AUTOSTART")"
-  cp "$DESKTOP" "$AUTOSTART"
-fi
+[Desktop Action stop]
+Name=Stop
+Exec=$BIN --stop
+ENTRY
+update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
+echo "Installed. Open Paw Overlay from your app menu; its window has the Stop button."
 
 # Wayland doesn't share input between apps, so it reads /dev/input there.
 can_read=

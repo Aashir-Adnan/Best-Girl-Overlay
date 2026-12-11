@@ -1,7 +1,7 @@
 //! Private mode: she just sleeps, and the app stops listening to the keyboard
 //! and mouse. For passwords, calls, screen sharing, or whenever.
 //!
-//! Switch it from the tray, with Ctrl+Alt+P (Windows and X11), or by running
+//! Switch it in the app window, from the tray, with Ctrl+Alt+P (Windows and X11), or by running
 //! `paw-overlay --private` again (bind that to a key on Wayland). It stays on
 //! across restarts until it's switched off.
 
@@ -53,6 +53,11 @@ pub fn from_args(args: &[String], now: bool) -> Option<bool> {
         "--private=off" => Some(false),
         _ => None,
     })
+}
+
+#[tauri::command]
+pub fn set_private(app: AppHandle, on: bool) {
+    set(&app, on);
 }
 
 #[tauri::command]

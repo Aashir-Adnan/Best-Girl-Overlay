@@ -1,5 +1,6 @@
 mod cursor;
 mod input;
+mod panel;
 mod private;
 
 use private::Private;
@@ -74,14 +75,27 @@ pub fn run() {
     pick_display();
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![user_scenes, private::is_private])
-        // Starting it twice doesn't add a second dog; it passes the request on.
+        .invoke_handler(tauri::generate_handler![
+            user_scenes,
+            private::is_private,
+            private::set_private,
+            panel::stop,
+            panel::starts_at_login,
+            panel::set_starts_at_login,
+        ])
+        // Starting it twice doesn't add a second dog: it opens the app window, or
+        // passes the request on.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let now = app.state::<Private>().activity.private();
-            if let Some(on) = private::from_args(&args, now) {
+            if args.iter().any(|a| a == "--stop") {
+                app.exit(0);
+            } else if let Some(on) = private::from_args(&args, now) {
                 private::set(app, on);
+            } else {
+                panel::open(app);
             }
         }))
+        .plugin(tauri_plugin_autostart::Builder::new().arg(panel::AT_LOGIN).build())
         .setup(|app| {
             let window = app.get_webview_window("main").expect("main window");
 
@@ -111,8 +125,11 @@ pub fn run() {
             // Clicks pass through to whatever is underneath.
             let _ = window.set_ignore_cursor_events(true);
 
-            let activity = Arc::new(input::Activity::default());
             let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|a| a == "--stop") {
+                std::process::exit(0); // nothing was running
+            }
+            let activity = Arc::new(input::Activity::default());
             let remembered = private::remembered(app.handle());
             let start_private = private::from_args(&args, false).unwrap_or(remembered);
             let private_item = CheckMenuItem::with_id(app, "private", "Private mode (she just sleeps)", true, false, None::<&str>)?;
@@ -124,15 +141,21 @@ pub fn run() {
             cursor::start(app.handle().clone(), activity, screen);
             shortcut(app.handle());
 
+            if !args.iter().any(|a| a == panel::AT_LOGIN || a.starts_with("--private")) {
+                panel::open(app.handle());
+            }
+
+            let settings = MenuItem::with_id(app, "open", "Open Paw Overlay", true, None::<&str>)?;
             let hide = CheckMenuItem::with_id(app, "hide", "Hide", true, false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&private_item, &hide, &quit])?;
+            let quit = MenuItem::with_id(app, "quit", "Stop", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&settings, &private_item, &hide, &quit])?;
 
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Paw Overlay")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open" => panel::open(app),
                     "private" => private::toggle(app),
                     "hide" => {
                         if let Some(w) = app.get_webview_window("main") {

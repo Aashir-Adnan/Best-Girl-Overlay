@@ -1,8 +1,11 @@
 # Install
 
 Get the files from the [latest release](https://github.com/Aashir-Adnan/Best-Girl-Overlay/releases/latest).
-The repo is private, so you need to be signed in to an account that has access,
-or copy the files over some other way.
+
+Paw Overlay is an ordinary app. Open it from your app menu and she appears, with
+a small window for private mode, starting at login and **Stop**. Close that
+window and she stays; open the app again to get it back. The tray icon has the
+same choices.
 
 ## Windows 10 and 11
 
@@ -10,9 +13,7 @@ Run `Paw.Overlay_x.y.z_x64-setup.exe`. It installs for the current user, so no
 admin prompt. The installer isn't code-signed, so SmartScreen may warn: choose
 **More info**, then **Run anyway**. (There's also an `.msi`.)
 
-She appears along the bottom of the screen. Right-click the tray paw to switch
-private mode, hide or quit. To start her at login, put a shortcut in
-`shell:startup`.
+Then open **Paw Overlay** from the Start menu.
 
 ## Linux
 
@@ -22,8 +23,8 @@ Any distribution: download the `.AppImage` and `install.sh` into one folder, the
 bash install.sh
 ```
 
-It installs for your user, adds a menu entry, and offers to start at login and
-(on Wayland) to add you to the `input` group. `bash install.sh --uninstall`
+It installs for your user, adds it to your app menu and, on Wayland, offers to
+add you to the `input` group. Without the `.AppImage` it downloads the latest. `bash install.sh --uninstall`
 removes it. Or use a package: `sudo apt install ./Paw.Overlay_*.deb` on
 Debian/Ubuntu, `sudo dnf install ./Paw.Overlay-*.rpm` on Fedora.
 
@@ -47,8 +48,8 @@ rather not, use an X11 session, where no group is needed. To force a method, set
 - **X11, KDE, GNOME and others**: nothing to set up. On Wayland it runs through
   XWayland so it can sit at the bottom and stay on top.
 - **Hyprland**: add the window rule and key bind from
-  [`packaging/linux/hyprland.lua`](../packaging/linux/hyprland.lua), and start it
-  with `hl.exec_cmd("paw-overlay")`.
+  [`packaging/linux/hyprland.lua`](../packaging/linux/hyprland.lua). To start her at login, add
+  `hl.on("hyprland.start", function() hl.exec_cmd("paw-overlay --at-login") end)`.
 - The tray menu needs a tray (GNOME: the AppIndicator extension).
 
 ## Private mode
@@ -59,7 +60,7 @@ stays on after a restart.
 
 | | |
 | --- | --- |
-| Tray | **Private mode (she just sleeps)** |
+| App window or tray | **Private mode ** |
 | Windows, X11 | Ctrl+Alt+P |
 | Wayland | bind a key to `paw-overlay --private` in your desktop's shortcut settings |
 | Scripts | `paw-overlay --private=on`, `paw-overlay --private=off` |

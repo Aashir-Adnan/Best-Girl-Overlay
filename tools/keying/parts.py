@@ -113,13 +113,22 @@ def clean_edges(src: np.ndarray, band: int = 9) -> np.ndarray:
     return np.dstack([rgb, (soft * 255).astype(np.uint8)])
 
 
+def blank_hidden(arr: np.ndarray) -> np.ndarray:
+    """Black out fully transparent pixels, or the photo's background would
+    still be in the file, only invisible."""
+    arr = arr.copy()
+    arr[arr[..., 3] == 0] = 0
+    return arr
+
+
 def save(arr: np.ndarray, name: str, origin: tuple[float, float]) -> dict:
     """Crop to content, scale, save; return the part's box in rig units."""
     ys, xs = np.nonzero(arr[..., 3] > 0)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     img = Image.fromarray(arr[y0:y1, x0:x1], "RGBA")
     w, h = round(img.width * SCALE), round(img.height * SCALE)
-    img.resize((w, h), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
+    img = Image.fromarray(blank_hidden(np.array(img.resize((w, h), Image.LANCZOS))), "RGBA")
+    img.save(OUT / f"{name}.png", optimize=True)
     return {"file": f"{name}.png", "x": (x0 + origin[0]) * SCALE, "y": (y0 + origin[1]) * SCALE, "w": w, "h": h}
 
 
@@ -327,7 +336,7 @@ def build_wake() -> None:
     lab = cv2.cvtColor(np.ascontiguousarray(src[..., :3]), cv2.COLOR_RGB2LAB).astype(np.float32)
     lab[..., 0] = 255 * (lab[..., 0] / 255) ** 0.88            # she's in shade: lift it a little
     src[..., :3] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
-    face = Image.fromarray(src[:WAKE_BOTTOM], "RGBA")
+    face = Image.fromarray(blank_hidden(src[:WAKE_BOTTOM]), "RGBA")
     face.save(ROOT / "public/scenes/wake-hello/face.png", optimize=True)
 
 

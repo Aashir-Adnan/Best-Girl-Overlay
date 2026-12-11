@@ -9,8 +9,9 @@ follow. It is not a key logger, and these are the facts to check that against:
   (`key_spot` in `src-tauri/src/input/mod.rs`), her paw goes there, and it's
   gone within a fraction of a second. A spot does tell which key it was, as it
   must for her to reach it; it is never kept.
-- **Nothing is stored.** The only file the app writes is an empty marker that
-  remembers private mode, and an empty folder for your own scenes.
+- **Nothing is stored.** All the app writes is an empty marker that
+  remembers private mode, an empty folder for your own scenes, and the login
+  entry if you turn on "Start when I log in".
 - **Nothing is sent.** The app has no networking library and no updater, and the
   page it draws in is blocked from reaching the internet (`csp` in
   `tauri.conf.json`).
