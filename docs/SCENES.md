@@ -1,8 +1,8 @@
 # Scenes
 
-A scene is a little set piece that plays on a **trigger**. When more than one
-scene has the same trigger, one is picked at random (weighted), so idle time
-doesn't look the same twice.
+A scene is a little set piece that plays on a **trigger**. When idle she always
+sleeps in her bed; that is the only idle scene that ships with the app. If you
+add your own for the same trigger, one is picked at random (weighted).
 
 | Trigger | When | How long |
 |---|---|---|
@@ -19,7 +19,7 @@ doesn't look the same twice.
   The app creates the folder on first run and reads it at start, so restart
   the app to pick up a new scene. Nothing needs rebuilding.
 - **Bundled:** `public/scenes/<id>/`, listed in `public/scenes/index.json`.
-  These ship with the app: `nap-in-bed`, `nap-on-floor`, `wake-hello`.
+  These ship with the app: `nap-in-bed`, `wake-hello`.
 
 ## scene.json
 
@@ -27,8 +27,6 @@ doesn't look the same twice.
 {
   "name": "Nap in her bed",
   "triggers": ["idle"],
-  "weight": 3,
-  "duration": 90,
   "layers": [
     { "type": "bed",         "anchor": "right", "x": 90,  "bottom": 0,   "height": 160 },
     { "type": "sprite",      "src": "sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 1, 0.6] },

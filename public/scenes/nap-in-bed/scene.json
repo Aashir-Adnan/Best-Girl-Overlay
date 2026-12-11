@@ -1,8 +1,6 @@
 {
   "name": "Nap in her bed",
   "triggers": ["idle"],
-  "weight": 3,
-  "duration": 90,
   "layers": [
     { "type": "bed", "anchor": "right", "x": 90, "bottom": 0, "height": 160 },
     { "type": "sprite", "src": "../../dog/sleep/", "anchor": "right", "x": 134, "bottom": -42, "height": 215, "crop": [0, 0, 1, 0.6] },
