@@ -88,7 +88,7 @@ function onInput(s: InputSnap) {
     if (!playTrigger("wake", now)) switchTo({ kind: "typing" }, now);
   }
   if (s.clicks || s.dx || s.dy) lastMouse = now;
-  if (s.clicks) { pawL.pressUntil = now + PAW_DOWN_MS; pawL.lastActive = now; }
+  if (s.clicks) { pawL.pressUntil = now + PAW_DOWN_MS; pawL.lastActive = -1e9; }   // paw goes to the mouse, not a key
   if (!cursorKnown) {
     cursor = { x: clamp(cursor.x + s.dx, 0, innerWidth), y: clamp(cursor.y + s.dy, innerHeight - screen.height, innerHeight) };
   }
@@ -150,11 +150,12 @@ function drawTyping(now: number, H: number, s: number) {
   sc.oy = 4 * s - r.top * sc.scale;
   const hingeMid = (L.pivot![0] + R.pivot![0]) / 2;
 
-  // Mouse: on her right, which is our left, buttons toward her.
+  // Mouse: on her right, which is our left, pointing away from her. It sits
+  // beside her, behind the keyboard's corner, so she hardly has to reach.
   const mouseActive = now - lastMouse < 700;
   const mScale = kbv.scale * MOUSE_VS_KB;
   const mw = props.mouse.size[0] * mScale, mh = props.mouse.size[1] * mScale;
-  const mx = kbv.x - mw - 6 * s + mouseX * 8 * s, my = H - mh - 4 * s + mouseY * 4 * s;
+  const mx = kbv.x + 6 * s + mouseX * 6 * s, my = kbv.y - mh - 1 * s + mouseY * 3 * s;
   const mouseTarget = { x: mx + mw / 2, y: my + mh * 0.35 };
 
   const aim = (p: typeof pawL, home: { x: number; y: number }, isMousePaw: boolean) => {
@@ -193,8 +194,8 @@ function drawTyping(now: number, H: number, s: number) {
     ctx.beginPath();
     ctx.ellipse(kbv!.x + kbv!.w / 2, kbv!.y + kbv!.h * 0.2, kbv!.w * 0.42, 10 * s, 0, 0, Math.PI * 2);
     ctx.fill();
-    kbv!.draw(ctx, new Set(down.keys()));
     ctx.drawImage(props!.mouse.img, mx, my + (clicked ? 1.5 * s : 0), mw, mh);
+    kbv!.draw(ctx, new Set(down.keys()));
   });
 }
 

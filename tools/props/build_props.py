@@ -5,7 +5,7 @@
 
 Everything is modelled here (no downloads): a 60% mechanical keyboard with
 sculpted cream PBT caps, legends and an aluminium case; a mouse; a plush
-round dog bed. The keyboard and mouse face *her* (she sits behind them), so
+round dog bed. The keyboard faces *her* (she sits behind it), so
 we see them from the far side, legends upside down, like real life.
 
 Writes PNGs with transparency plus props.json: image sizes and, for the
@@ -285,14 +285,41 @@ def mouse():
         v.co.x *= 1.0 + 0.12 * (-v.co.y / 0.058)
     body.data.materials.append(shell)
     bpy.ops.object.shade_smooth()
-    groove = box("groove", (0.0006, 0.014, 0.0008), (0, 0.022, 0.0227), dark)
-    groove.rotation_euler.x = -0.15         # follows the slope of the shell
-    wheel = None
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.0045, depth=0.0035, location=(0, 0.03, 0.0205), rotation=(0, math.pi / 2, 0))
+    seam = mat("mouse_seam", (0.008, 0.012, 0.03), rough=0.8)
+    parts = [body]
+
+    def on_shell(x, y):
+        k = 1.0 + 0.12 * (-y / 0.058)
+        return Vector((x, y, 0.021 * math.sqrt(max(0.0, 1 - (x / (0.031 * k)) ** 2 - (y / 0.058) ** 2)) + 0.004))
+
+    def line(points, radius, material):
+        cu = bpy.data.curves.new("line", "CURVE")
+        cu.dimensions = "3D"
+        cu.bevel_depth = radius
+        sp = cu.splines.new("POLY")
+        sp.points.add(len(points) - 1)
+        for pt, co in zip(sp.points, points):
+            pt.co = (*co, 1)
+        cu.materials.append(material)
+        ob = bpy.data.objects.new("line", cu)
+        bpy.context.collection.objects.link(ob)
+        parts.append(ob)
+
+    # Two buttons: a seam between them and a curved one behind them.
+    line([on_shell(0, 0.006 + 0.051 * i / 40) for i in range(41)], 0.0007, seam)
+    line([on_shell(x, 0.006 - 9 * x * x) for x in (-0.0302 + 0.0604 * i / 60 for i in range(61))], 0.0007, seam)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.0075, depth=0.0055, location=on_shell(0, 0.034) - Vector((0, 0, 0.003)),
+                                        rotation=(0, math.pi / 2, 0))
     wheel = bpy.context.active_object
     wheel.data.materials.append(dark)
-    for o in (body, groove, wheel):
-        o.rotation_euler.z += 0                 # buttons already point +Y, toward her
+    parts.append(wheel)
+    # She sits behind it and looks at us, so its buttons point at us too, turned
+    # a little outward the way a hand would hold it.
+    from mathutils import Matrix
+    bpy.context.view_layer.update()
+    turn = Matrix.Rotation(math.pi - 0.16, 4, "Z")
+    for o in parts:
+        o.matrix_world = turn @ o.matrix_world
     shadow_catcher((0, 0, 0), 0.12)
     lights((0, 0, 0.01), 0.12)
     res = (260, 240)
