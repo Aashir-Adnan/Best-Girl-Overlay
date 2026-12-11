@@ -94,4 +94,9 @@ tag. GitHub Actions builds the installers into a draft release.
 
 </details>
 
+## License
+
+The code is [MIT](LICENSE): use it, change it, share it. The pictures of her are
+[not included](PHOTOS.md), so put your own dog in your version.
+
 Built with [Tauri](https://tauri.app).
