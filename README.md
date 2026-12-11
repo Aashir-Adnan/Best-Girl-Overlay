@@ -1,42 +1,97 @@
+<div align="center">
+
 # Best Girl Overlay
 
-A transparent, click-through desktop overlay where my dog types along with my
-keyboard, paws at the mouse and follows the cursor with her head. When I stop
-for a while she curls up in her bed.
+**A real dog at the bottom of your screen who types along with you.**
 
-Runs on **Windows** and **Linux** (X11 and Wayland).
+[![Latest release](https://img.shields.io/github/v/release/Aashir-Adnan/Best-Girl-Overlay?label=download&color=c8473c)](https://github.com/Aashir-Adnan/Best-Girl-Overlay/releases/latest)
+[![Checks](https://img.shields.io/github/actions/workflow/status/Aashir-Adnan/Best-Girl-Overlay/ci.yml?branch=main&label=checks)](https://github.com/Aashir-Adnan/Best-Girl-Overlay/actions/workflows/ci.yml)
+![Windows and Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux-1d7478)
 
-- [Install](docs/INSTALL.md)
-- [Private mode](docs/INSTALL.md#private-mode): she just sleeps, and nothing is read
-- [Privacy](docs/PRIVACY.md): no key logging, nothing stored, nothing sent
-- [Add your own scenes](docs/SCENES.md)
+<img src="docs/media/demo.webp" width="860" alt="A German Shepherd types on a small keyboard, follows the cursor with her head, uses a mouse, falls asleep in a red dog bed, then wakes up with her nose close to the screen.">
 
-## Layout
+</div>
 
-```
-src/                 canvas renderer + state machine (TypeScript)
-src-tauri/src/input  global keyboard/mouse capture (Rust)
-public/dog/          her cut-outs: rig/ (body, legs, heads) and sleep/
-tools/keying/        cut her out of a video into a sprite sheet
-packaging/linux/     install script, Hyprland rule and key bind
-docs/                research, footage guide, install notes
-```
+She's my German Shepherd, cut out of real photos of her. When you press a key,
+her paw reaches for that key. When you use the mouse, so does she. When you stop
+for a while, she goes to bed.
 
-## Develop
+## What she does
 
-Needs Node 22, Rust (rustup) and, on Linux, `webkit2gtk-4.1`.
+- **Types with you.** Each paw goes to the key you pressed, on a 3D keyboard.
+- **Uses the mouse.** Her paw moves and clicks when yours does.
+- **Watches your cursor.** Her head turns to follow it around the screen.
+- **Naps** when you've been away for a few seconds, and says hello when you're back.
+- **Stays out of the way.** Clicks go straight through her to whatever is underneath.
+
+## Install
+
+Download from the **[latest release](https://github.com/Aashir-Adnan/Best-Girl-Overlay/releases/latest)**:
+
+| System | Get this |
+| --- | --- |
+| Windows 10, 11 | the file ending in `_x64-setup.exe` |
+| Ubuntu, Debian | `.deb` |
+| Fedora | `.rpm` |
+| Arch and other Linux | `install.sh`, then run `bash install.sh` |
+
+Then open **Paw Overlay** from your Start menu or app menu.
+
+Windows may warn about an unknown app, because it isn't code-signed: choose
+**More info**, then **Run anyway**. On Linux with Wayland, she needs one extra
+permission to see your keyboard. The [install guide](docs/INSTALL.md) covers both.
+
+## Start, stop, private mode
+
+<img align="right" src="docs/media/app-window.png" width="230" alt="The app window, with her face, a private mode switch and a Stop button.">
+
+Opening the app starts her and shows this window. Close it and she stays; open
+the app again to get it back. **Stop** closes her completely.
+
+**Private mode** is for passwords and screen sharing. She sleeps, and the app
+stops reading your keyboard and mouse until you switch it off. On Windows and
+X11 you can also press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>.
+
+<br clear="right">
+
+## Is it a key logger?
+
+No. To move her paw, the app has to know which key was pressed. It turns that
+into a spot on the keyboard picture, moves the paw and forgets it. Nothing you
+type is saved or sent, and the app has no networking code. Tests on every change
+check both that and private mode. [How it works, and how to check it yourself](docs/PRIVACY.md).
+
+## Make it yours
+
+- [Add your own scenes](docs/SCENES.md): pictures, videos and props for naps and wake-ups.
+- [Use your own dog](docs/ASSETS.md): how her photos were cut out, with the scripts to do it.
+
+## Build it
+
+You need Node 22, Rust and, on Linux, `webkit2gtk-4.1`.
 
 ```bash
 npm install
 npm run tauri dev
 ```
 
-## Her pictures
+<details>
+<summary>What's where</summary>
 
-See [docs/ASSETS.md](docs/ASSETS.md).
+```
+src/                 drawing and behaviour (TypeScript)
+src-tauri/src/input  keyboard and mouse input (Rust)
+public/dog/          her cut-outs: body, legs, heads, sleep
+public/scenes/       naps and wake-ups
+tools/keying/        cuts her out of photos and videos
+tools/props/         models the keyboard, mouse and bed in Blender
+packaging/linux/     install script and Hyprland settings
+docs/                guides and research notes
+```
 
-## Release
+To release, set the version in `src-tauri/tauri.conf.json`, then push a `vX.Y.Z`
+tag. GitHub Actions builds the installers into a draft release.
 
-Set the version in `src-tauri/tauri.conf.json`, then `git tag vX.Y.Z && git push --tags`.
-GitHub Actions builds the Windows and Linux installers into a draft release;
-publish it once you've tried them.
+</details>
+
+Built with [Tauri](https://tauri.app).
