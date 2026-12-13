@@ -3,9 +3,17 @@
 Get the files from the [latest release](https://github.com/Aashir-Adnan/Best-Girl-Overlay/releases/latest).
 
 Paw Overlay is an ordinary app. Open it from your app menu and she appears, with
-a small window for private mode, her size, starting at login and **Stop**. Close
-that window and she stays; open the app again to get it back. The tray icon has
-private mode, Hide and Stop.
+a small window for private mode, her size and corner, starting at login, updates
+and **Stop**. Close that window and she stays; open the app again to get it back.
+The tray icon has private mode, Hide and Stop, and says when there's an update.
+
+## Updating
+
+From v0.1.6 on, the app updates itself: open its window and press **Update**
+when it offers one. Older versions can't do that, so install v0.1.6 or later
+over them once by hand, the same way you installed them. Your settings stay.
+Updates install by themselves on Windows and from the AppImage (`install.sh`);
+with a `.deb` or `.rpm`, install the new package from the releases page.
 
 ## Windows 10 and 11
 
@@ -50,8 +58,8 @@ rather not, use an X11 session, where no group is needed. To force a method, set
 - **Hyprland**: add the window rule and key bind from
   [`packaging/linux/hyprland.lua`](../packaging/linux/hyprland.lua). To start her at login, add
   `hl.on("hyprland.start", function() hl.exec_cmd("paw-overlay --at-login") end)`.
-  Set up before v0.1.5? Change the rule's `size` from `"280"` to `"576"`, or she
-  can't grow past 100%.
+  Set up before v0.1.6? Change the rule's `size` to `{ "monitor_w", "monitor_h" }`
+  and its `move` to `{ "0", "0" }`, or the corner and size settings won't work.
 - The tray menu needs a tray (GNOME: the AppIndicator extension).
 
 ## Private mode

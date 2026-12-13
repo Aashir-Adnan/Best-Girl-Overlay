@@ -4,9 +4,9 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; user-select: none; cursor: default; }
-header { height: 168px; background: var(--head); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
-header img { height: 152px; display: block; }
-main { max-width: 400px; margin: 0 auto; padding: 18px 24px 20px; }
+header { height: 132px; background: var(--head); display: flex; justify-content: center; align-items: flex-end; overflow: hidden; }
+header img { height: 120px; display: block; }
+main { max-width: 400px; margin: 0 auto; padding: 14px 24px 18px; }
 h1 { font-size: 22px; margin: 0 0 2px; }
 p { margin: 0 0 14px; color: var(--dim); min-height: 1.4em; }
 label { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -19,8 +19,19 @@ input[type=checkbox]:checked::after { left: 21px; }
 .slider { flex-wrap: wrap; gap: 8px 16px; }
 .slider input { width: 100%; margin: 0; accent-color: var(--teal); }
 output { color: var(--dim); font-variant-numeric: tabular-nums; }
+.corner { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+.screen { display: grid; grid-template-columns: 1fr 1fr; justify-content: space-between; width: 96px; height: 60px; padding: 4px; border: 2px solid var(--dim); border-radius: 6px; }
+.screen label { padding: 0; border: 0; display: block; }
+.screen label:nth-child(even) { justify-self: end; }
+.screen label:nth-child(n+3) { align-self: end; }
+.screen input { appearance: none; display: block; width: 26px; height: 16px; margin: 0; border-radius: 3px; background: var(--line); cursor: pointer; }
+.screen input:checked { background: var(--teal); }
+.screen input:hover:not(:checked) { background: var(--dim); }
 button { width: 100%; margin-top: 8px; padding: 11px; border: 0; border-radius: 10px; background: var(--coral); color: #fff; font: inherit; font-weight: 600; }
 button:hover { filter: brightness(1.08); }
+button.secondary { background: var(--teal); }
+button[hidden] { display: none; }
+button:disabled { opacity: .6; }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .note { margin: 12px 0 0; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

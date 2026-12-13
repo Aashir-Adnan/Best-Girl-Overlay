@@ -16,8 +16,19 @@
         <input type="checkbox" role="switch" id="private" /></label>
       <label class="slider"><span>Size</span><output id="size-now" for="size"></output>
         <input type="range" id="size" min="50" max="200" step="10" value="100" /></label>
+      <div class="corner" role="radiogroup" aria-labelledby="corner-label"><span id="corner-label">Corner</span>
+        <div class="screen">
+          <label title="Top left"><input type="radio" name="corner" value="top-left" aria-label="Top left" /></label>
+          <label title="Top right"><input type="radio" name="corner" value="top-right" aria-label="Top right" /></label>
+          <label title="Bottom left"><input type="radio" name="corner" value="bottom-left" aria-label="Bottom left" /></label>
+          <label title="Bottom right"><input type="radio" name="corner" value="bottom-right" aria-label="Bottom right" /></label>
+        </div>
+      </div>
       <label id="login-row" hidden><span>Start when I log in</span>
         <input type="checkbox" role="switch" id="login" /></label>
+      <label><span>Check for updates<small id="update-status">Looks on GitHub for a new version</small></span>
+        <input type="checkbox" role="switch" id="auto-update" /></label>
+      <button id="update" class="secondary" hidden></button>
       <button id="stop">Stop</button>
       <p class="note">You can close this window and she'll stay. Open the app again to get back here.</p>
     </main>

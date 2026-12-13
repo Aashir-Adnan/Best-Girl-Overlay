@@ -2,17 +2,15 @@ mod cursor;
 mod input;
 mod panel;
 mod private;
-mod size;
+mod settings;
+mod update;
 
 use private::Private;
 use std::sync::Arc;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{Manager, PhysicalPosition, PhysicalSize};
-
-/// Height of the overlay window along the bottom of the screen: room for her at
-/// the largest size. At 100% she uses 280 px, plus 16 px of padding.
-const STRIP_HEIGHT: u32 = 280 * size::MAX / 100 + 16;
+use std::sync::Mutex;
+use tauri::Manager;
 
 #[derive(serde::Serialize)]
 struct UserScene {
@@ -81,8 +79,12 @@ pub fn run() {
             user_scenes,
             private::is_private,
             private::set_private,
-            size::size,
-            size::set_size,
+            settings::settings,
+            settings::set_settings,
+            cursor::insets,
+            update::check_update,
+            update::install_update,
+            update::open_releases,
             panel::stop,
             panel::starts_at_login,
             panel::set_starts_at_login,
@@ -100,11 +102,17 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_autostart::Builder::new().arg(panel::AT_LOGIN).build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let window = app.get_webview_window("main").expect("main window");
 
-            // Full-width strip at the bottom so she can walk edge to edge.
-            // (Wayland compositors ignore client positioning: see packaging/linux/hyprland.conf.)
+            app.manage(settings::Current(Mutex::new(settings::load(app.handle()))));
+
+            // The window covers the screen apart from the taskbar, and lets
+            // clicks through; she's drawn in whichever corner is picked.
+            // (Wayland compositors ignore client positioning: there a window rule
+            // does it, see packaging/linux/hyprland.lua.)
             let monitor = window
                 .primary_monitor()
                 .ok()
@@ -112,19 +120,10 @@ pub fn run() {
                 .or_else(|| window.current_monitor().ok().flatten())
                 .or_else(|| window.available_monitors().ok().and_then(|m| m.into_iter().next()));
             eprintln!("[window] monitor: {:?}", monitor.as_ref().map(|m| (m.size(), m.scale_factor())));
-            let screen = monitor.as_ref().map(|m| {
-                let k = m.scale_factor();
-                [m.position().x as f64 / k, m.position().y as f64 / k, m.size().width as f64 / k, m.size().height as f64 / k]
-            });
             if let Some(monitor) = monitor {
-                let size = monitor.size();
-                let pos = monitor.position();
-                let h = (STRIP_HEIGHT as f64 * monitor.scale_factor()) as u32;
-                let _ = window.set_size(PhysicalSize::new(size.width, h));
-                let _ = window.set_position(PhysicalPosition::new(
-                    pos.x,
-                    pos.y + size.height as i32 - h as i32 - (48.0 * monitor.scale_factor()) as i32,
-                ));
+                let free = monitor.work_area();
+                let _ = window.set_size(free.size);
+                let _ = window.set_position(free.position);
             }
             // Clicks pass through to whatever is underneath.
             let _ = window.set_ignore_cursor_events(true);
@@ -142,7 +141,7 @@ pub fn run() {
             private::set(app.handle(), start_private);
 
             input::start(app.handle().clone(), activity.clone());
-            cursor::start(app.handle().clone(), activity, screen);
+            cursor::start(app.handle().clone(), activity);
             shortcut(app.handle());
 
             if !args.iter().any(|a| a == panel::AT_LOGIN || a.starts_with("--private")) {
@@ -151,15 +150,17 @@ pub fn run() {
 
             let settings = MenuItem::with_id(app, "open", "Open Paw Overlay", true, None::<&str>)?;
             let hide = CheckMenuItem::with_id(app, "hide", "Hide", true, false, None::<&str>)?;
+            let update_item = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Stop", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&settings, &private_item, &hide, &quit])?;
+            let menu = Menu::with_items(app, &[&settings, &private_item, &hide, &update_item, &quit])?;
+            update::watch(app.handle().clone(), update_item);
 
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Paw Overlay")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open" => panel::open(app),
+                    "open" | "update" => panel::open(app),
                     "private" => private::toggle(app),
                     "hide" => {
                         if let Some(w) = app.get_webview_window("main") {
